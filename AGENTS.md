@@ -60,7 +60,13 @@ Aturan impor:
 - Perhitungan saldo dan laporan selalu mengabaikan transaksi yang dibatalkan.
 - Tipe transaksi: `kas_rutin` (wajib terkait warga), `income` (tanpa warga), `expense`. Kategori dikelola di tabel kategori.
 - Operasi multi-langkah (misalnya membatalkan transaksi + audit log) harus dalam satu transaksi database. Driver HTTP Neon tidak mendukung transaksi interaktif, jadi untuk kasus ini pakai koneksi yang mendukungnya, dan jelaskan pilihannya di `src/db/index.ts`.
-- **Tenancy:** ISI SEBELUM MEMBUAT SKEMA — `satu RT per deployment` atau `multi-RT dengan org_id`. Jika multi-RT, setiap tabel punya `org_id` dan semua query melewati satu helper terscope, tidak boleh memfilter manual di tiap query.
+- **Tenancy: multi-RT.** Satu aplikasi melayani banyak RT/RW, dan setiap RT adalah satu organisasi (`organizations`).
+  - Semua tabel data bisnis (warga, transaksi, kategori, kegiatan, dokumentasi, jabatan, periode, peran, pengguna, audit log) punya kolom `org_id` (NOT NULL, foreign key, ber-indeks).
+  - `org_id` selalu diambil dari sesi di server, tidak pernah dari input klien. Semua query lewat satu helper terscope (mis. `getOrgScopedDb(orgId)`); dilarang memfilter `org_id` manual di tiap query.
+  - Keunikan data dibuat per organisasi (mis. unique `(org_id, nik)`), kecuali yang memang harus global: `username` pengguna dan `slug` halaman publik.
+  - Pendaftaran RT baru membuat organisasi, peran bawaan (Super Admin, Sekretaris, Bendahara, Seksi Kegiatan), kategori bawaan, dan akun Super Admin dalam **satu transaksi database**.
+  - Halaman publik diakses lewat `slug` organisasi dan hanya membaca data organisasi itu.
+  - Setiap modul wajib punya test isolasi: pengguna organisasi A tidak dapat membaca atau mengubah data organisasi B.
 
 ## Alur tulis data (wajib sama di semua modul)
 
@@ -137,7 +143,6 @@ Belum ada test runner. Jika tugas menambah logika uang, saldo, atau izin, tambah
 ## Laporan akhir
 
 Maksimal 6 baris: apa yang berubah, file utama yang disentuh, cara mengujinya, dan hal yang belum dikerjakan atau diasumsikan.
-
 
 
 
