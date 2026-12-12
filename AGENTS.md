@@ -1,3 +1,146 @@
+# SIMRT — Aturan Pengerjaan Repo
+
+Sistem Manajemen Warga RT/RW: pencatatan warga, kas transparan, kegiatan dan pengumuman, dokumentasi, struktur pengurus, dan halaman publik. Semua teks UI berbahasa Indonesia.
+
+Blok bawaan Next.js di file ini (`nextjs-agent-rules` dan `nextjs-agent-upgrade`) tetap berlaku dan tidak boleh diedit. Sebelum menulis kode Next.js, baca panduan yang relevan di `node_modules/next/dist/docs/`, dan perhatikan peringatan deprecation. Jangan mengandalkan ingatan tentang API Next.js.
+
+Upgrade Next.js tidak dikerjakan di tengah tugas fitur. Jika CLI menampilkan pengingat upgrade, sebutkan di laporan akhir dan biarkan upgrade dikerjakan sebagai tugas tersendiri.
+
+## Stack
+
+- Next.js (App Router) + TypeScript strict
+- Tailwind CSS
+- Drizzle ORM + Neon Postgres
+- Zod untuk semua validasi input dan env
+- Package manager: **npm** (ada `package-lock.json`). Jangan membuat lockfile lain.
+
+## Struktur
+
+Buat folder hanya saat dibutuhkan, dan ikuti pola ini.
+
+```
+src/
+  app/                  # rute tipis: ambil data, panggil komponen modul
+    (publik)/           # halaman publik, server-rendered
+    (auth)/             # masuk, daftar
+    (app)/              # area pengurus, layout menjaga sesi
+  modules/<nama>/       # warga, keuangan, kegiatan, dokumentasi, struktur, pengaturan, auth
+    schema.ts           # tabel Drizzle
+    validators.ts       # skema Zod (dipakai form dan action)
+    queries.ts          # baca data, server-only
+    actions.ts          # Server Actions, tulis data
+    components/
+  db/                   # index.ts (koneksi), schema.ts (re-export), seed.ts
+  lib/                  # permissions, session, audit, format, env, errors
+  components/ui/        # komponen generik (button, modal, toast, tabel)
+  components/layout/    # sidebar, bottom nav, page header
+  styles/ atau app/globals.css   # token desain
+
+```
+
+Aturan impor:
+
+- `app/` boleh mengimpor dari `modules/`, `components/`, `lib/`.
+- Antar-`modules` tidak saling impor langsung. Pakai fungsi yang diekspor dari `queries.ts`.
+- File yang menyentuh database memakai `import 'server-only'`.
+
+## Penamaan
+
+- Identifier kode dalam bahasa Inggris. Istilah domain boleh Indonesia: `warga`, `kegiatan`, `struktur`, `iuran`, `kas`.
+- Tabel dan kolom `snake_case`, tabel berbentuk tunggal atau jamak secara konsisten (ikuti yang sudah ada).
+- Komponen `PascalCase`, file `kebab-case.tsx`.
+- Teks UI, pesan error, dan label selalu Indonesia, singkat, sopan, tanpa istilah teknis.
+
+## Data dan database
+
+- Semua perubahan skema lewat migrasi Drizzle: `npx drizzle-kit generate`, lalu `npx drizzle-kit migrate`. Jangan edit file migrasi yang sudah ada. Jangan memakai `push` ke database yang berisi data nyata.
+- Uang disimpan sebagai **integer rupiah**, tidak pernah float. Format tampilan lewat `formatRupiah` di `lib/format.ts`.
+- Tanggal transaksi bertipe `date`. Waktu pencatatan bertipe `timestamp` dengan zona waktu.
+- **Tidak ada hapus permanen** untuk data warga, transaksi, kegiatan, dan pengguna. Pakai `archived_at` + alasan, atau `cancelled_at` + `cancel_reason`. Perubahan penting dicatat ke audit log.
+- Perhitungan saldo dan laporan selalu mengabaikan transaksi yang dibatalkan.
+- Tipe transaksi: `kas_rutin` (wajib terkait warga), `income` (tanpa warga), `expense`. Kategori dikelola di tabel kategori.
+- Operasi multi-langkah (misalnya membatalkan transaksi + audit log) harus dalam satu transaksi database. Driver HTTP Neon tidak mendukung transaksi interaktif, jadi untuk kasus ini pakai koneksi yang mendukungnya, dan jelaskan pilihannya di `src/db/index.ts`.
+- **Tenancy:** ISI SEBELUM MEMBUAT SKEMA — `satu RT per deployment` atau `multi-RT dengan org_id`. Jika multi-RT, setiap tabel punya `org_id` dan semua query melewati satu helper terscope, tidak boleh memfilter manual di tiap query.
+
+## Alur tulis data (wajib sama di semua modul)
+
+Setiap Server Action mengikuti urutan ini, lewat helper bersama (mis. `secureAction`) agar tidak ada yang terlewat:
+
+1. Validasi input dengan Zod.
+2. Ambil sesi. Tolak jika tidak ada.
+3. Cek izin `can(modul, aksi)` **di server**. Menyembunyikan tombol di UI tidak dianggap pengamanan.
+4. Jalankan perubahan dalam transaksi database bila lebih dari satu langkah.
+5. Catat audit log (siapa, apa, kapan).
+6. `revalidatePath` / `revalidateTag` yang relevan.
+7. Kembalikan hasil terstruktur `{ ok: true, data }` atau `{ ok: false, error }`. Jangan melempar error mentah ke UI.
+
+## Izin dan peran
+
+- Modul: `warga`, `keuangan`, `kegiatan`, `dokumentasi`, `struktur`, `pengaturan`.
+- Aksi: `lihat`, `tambah`, `ubah`, `arsip`, `publikasi`, `ekspor`. Modul `warga` punya tambahan `lihatSensitif`.
+- Peran bawaan: Super Admin (akses penuh), Sekretaris, Bendahara, Seksi Kegiatan. Peran dapat dikustomisasi.
+- Semua pengecekan lewat `lib/permissions.ts`. Jangan menulis logika izin di tempat lain.
+
+## Keamanan dan privasi
+
+- Password di-hash (argon2 atau bcrypt). Sesi lewat cookie `httpOnly`, `secure`, `sameSite`. Jangan menyimpan password atau token di log.
+- Rahasia hanya di environment variable. Validasi dengan Zod di `lib/env.ts`. Jangan commit `.env*`.
+- NIK, nomor KK, dan kontak warga adalah data sensitif: hanya tampil utuh bila pengguna punya `lihatSensitif`, selain itu disamarkan. Jangan menulisnya ke log, URL, atau pesan error. Data seed hanya data fiktif.
+- Halaman publik hanya menampilkan bagian yang diaktifkan di pengaturan organisasi, dan tidak pernah menampilkan data pribadi warga.
+- Upload (foto, bukti bayar) divalidasi tipe dan ukurannya di server, disimpan di object storage, bukan di database.
+- Semua data dari pengguna yang masuk ke tampilan tidak boleh memakai `dangerouslySetInnerHTML` tanpa sanitasi.
+
+## UI dan aksesibilitas
+
+- Mobile first. Cek 375px dan desktop. Bottom nav mobile memuat 4 menu utama + Menu. Sidebar tampil di layar lg ke atas.
+- Gunakan token, jangan hardcode warna. Aksen hijau lewat `brand`, netral lewat `neutral`, status lewat `semantic`. Definisikan di konfigurasi tema Tailwind yang dipakai repo.
+  
+  | Token                              | Nilai                                                     |
+  | ---------------------------------- | --------------------------------------------------------- |
+  | brand 50 / 100 / 200 / 300 / 400   | `#F0FAF3` / `#DCF2E3` / `#BAE5C8` / `#8DD2A5` / `#5BB97C` |
+  | brand 500 / 600 / 700 / 800 / 900  | `#34A05E` / `#258349` / `#1F683C` / `#1B5233` / `#16432B` |
+  | neutral 50 / 100 / 200 / 300 / 400 | `#F7F8F7` / `#EEF0EE` / `#DDE1DE` / `#C3C9C5` / `#9AA39D` |
+  | neutral 500 / 600 / 700 / 900      | `#6B756F` / `#4F5853` / `#384039` / `#151917`             |
+  | success / bg                       | `#1F683C` / `#DCF2E3`                                     |
+  | warning / bg                       | `#92400E` / `#FEF3C7`                                     |
+  | danger / bg                        | `#B42318` / `#FEE4E2`                                     |
+  | info / bg                          | `#1D5FA8` / `#E3EEFA`                                     |
+  | income / bg                        | `#1F683C` / `#DCF2E3`                                     |
+  | expense / bg                       | `#B7481A` / `#FCEBE0`                                     |
+  
+- Font: Plus Jakarta Sans (pakai `next/font`). Radius: 8px (sm), 12px (md), 16px (lg).
+- Target sentuh minimal 44px. Fokus selalu terlihat. Angka uang memakai `tabular-nums`.
+- Tabel punya caption yang dibaca screen reader. Status tidak hanya dibedakan lewat warna (tambahkan ikon atau teks).
+- Ada state kosong, state memuat, dan state error di setiap daftar dan form. Aksi destruktif memakai dialog konfirmasi.
+- Hormati `prefers-reduced-motion`. Elemen non-konten (sidebar, tombol) disembunyikan saat cetak.
+- Gunakan Server Component secara default. `'use client'` hanya untuk bagian yang benar-benar interaktif, sekecil mungkin.
+
+## Batasan
+
+- Jangan menambah dependency baru tanpa menyebut alasannya di laporan akhir.
+- Jangan mengubah skema database, izin, atau format data bersama tanpa menyebutnya di laporan.
+- Jangan menyentuh modul di luar lingkup tugas.
+- Jangan menulis ulang file besar sekaligus. Edit bagian yang relevan.
+- Jangan menonaktifkan aturan lint atau TypeScript untuk meloloskan build.
+
+## Verifikasi sebelum menyatakan selesai
+
+1. `npm run lint`
+2. `npx tsc --noEmit`
+3. `npm run build`
+4. Jalankan `npm run dev` dan uji alur yang diubah dengan peran yang sesuai. Uji juga satu peran tanpa izin untuk memastikan aksi ditolak di server, bukan hanya disembunyikan.
+5. Periksa 375px dan desktop, dan pastikan tidak ada error di console.
+6. Jika menyentuh skema: migrasi ter-generate, bisa dijalankan dari database kosong, dan seed tetap berjalan.
+
+Belum ada test runner. Jika tugas menambah logika uang, saldo, atau izin, tambahkan test dengan runner yang disepakati dan sebutkan di laporan.
+
+## Laporan akhir
+
+Maksimal 6 baris: apa yang berubah, file utama yang disentuh, cara mengujinya, dan hal yang belum dikerjakan atau diasumsikan.
+
+
+
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
@@ -15,3 +158,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
