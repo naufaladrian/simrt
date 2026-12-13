@@ -1,0 +1,300 @@
+import { randomUUID } from "node:crypto";
+import { eq, inArray, isNull, sql } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vitest";
+import { closeDatabase, getDb } from "@/db";
+import { getDefaultRoles } from "./default-roles";
+import { verifyPassword } from "./password";
+import { registerOrganization } from "./register";
+import {
+  auditLogs,
+  organizations,
+  rolePermissions,
+  roles,
+  sessions,
+  users,
+} from "./schema";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+if (testDatabaseUrl) {
+  process.env.DATABASE_URL = testDatabaseUrl;
+}
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+const PASSWORD = "KataSandi123";
+const VALID_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+describeWithDatabase("registerOrganization", () => {
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  const createdOrgIds: string[] = [];
+
+  afterAll(async () => {
+    const db = getDb();
+
+    if (createdOrgIds.length > 0) {
+      await db.delete(auditLogs).where(inArray(auditLogs.orgId, createdOrgIds));
+      await db.delete(sessions).where(inArray(sessions.orgId, createdOrgIds));
+      await db.delete(users).where(inArray(users.orgId, createdOrgIds));
+      await db
+        .delete(rolePermissions)
+        .where(inArray(rolePermissions.orgId, createdOrgIds));
+      await db.delete(roles).where(inArray(roles.orgId, createdOrgIds));
+      await db
+        .delete(organizations)
+        .where(inArray(organizations.id, createdOrgIds));
+    }
+
+    await closeDatabase();
+  });
+
+  it("membuat organisasi, lima peran, izin, admin, dan audit secara atomik", async () => {
+    const username = `admin-org-${suffix}`;
+    const orgName = `RT Register ${suffix}`;
+    const result = await registerOrganization({
+      orgName,
+      rt: "001",
+      rw: "002",
+      kelurahan: "Kelurahan Uji",
+      kecamatan: "Kecamatan Uji",
+      kota: "Kota Uji",
+      admin: { name: "Admin Uji", username, password: PASSWORD },
+    });
+
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    createdOrgIds.push(result.data.orgId);
+
+    const db = getDb();
+    const [org] = await db
+      .select()
+      .from(organizations)
+      .where(eq(organizations.id, result.data.orgId));
+
+    expect(org.name).toBe(orgName);
+    expect(org.slug).toBe(result.data.slug);
+    expect(org.slug).toMatch(VALID_SLUG);
+    expect(org.rt).toBe("001");
+    expect(org.rw).toBe("002");
+    expect(org.kelurahanDesa).toBe("Kelurahan Uji");
+
+    const roleRows = await db
+      .select()
+      .from(roles)
+      .where(eq(roles.orgId, org.id));
+    expect(roleRows).toHaveLength(5);
+    expect(roleRows.map((role) => role.name).sort()).toEqual(
+      getDefaultRoles()
+        .map((role) => role.name)
+        .sort(),
+    );
+    expect(
+      roleRows.filter((role) => role.isDefaultAdmin).map((role) => role.name),
+    ).toEqual(["Super Admin"]);
+
+    const expectedPermissionCount = getDefaultRoles().reduce(
+      (total, role) => total + role.permissions.length,
+      0,
+    );
+    const permissionRows = await db
+      .select({ id: rolePermissions.id })
+      .from(rolePermissions)
+      .where(eq(rolePermissions.orgId, org.id));
+    expect(permissionRows).toHaveLength(expectedPermissionCount);
+
+    const userRows = await db
+      .select()
+      .from(users)
+      .where(eq(users.orgId, org.id));
+    expect(userRows).toHaveLength(1);
+
+    const adminRole = roleRows.find((role) => role.isDefaultAdmin);
+    expect(adminRole).toBeDefined();
+    expect(userRows[0].roleId).toBe(adminRole?.id);
+    expect(userRows[0].status).toBe("active");
+    expect(userRows[0].username).toBe(username);
+    expect(userRows[0].passwordHash).not.toBe(PASSWORD);
+    await expect(
+      verifyPassword(userRows[0].passwordHash, PASSWORD),
+    ).resolves.toBe(true);
+
+    const logRows = await db
+      .select({ action: auditLogs.action, userId: auditLogs.userId })
+      .from(auditLogs)
+      .where(eq(auditLogs.orgId, org.id));
+    expect(logRows.map((log) => log.action)).toContain("org.registered");
+    expect(logRows[0].userId).toBe(userRows[0].id);
+  });
+
+  it("memakai rt dan rw saat nama tidak menghasilkan slug", async () => {
+    const result = await registerOrganization({
+      orgName: "!!!",
+      rt: "040",
+      rw: "041",
+      admin: {
+        name: "Admin Tanpa Nama",
+        username: `admin-noslug-${suffix}`,
+        password: PASSWORD,
+      },
+    });
+
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    createdOrgIds.push(result.data.orgId);
+
+    expect(result.data.slug).toBe("rt-040-rw-041");
+  });
+
+  it("rollback penuh saat penulisan audit gagal", async () => {
+    const db = getDb();
+    const functionName = `reject_registration_audit_${suffix}`;
+    const orgName = `Rollback Audit ${suffix}`;
+    const username = `rollback-admin-${suffix}`;
+    const slugPrefix = "rollback-audit-";
+
+    await db.execute(
+      sql.raw(`
+        CREATE FUNCTION ${functionName}() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.action = 'org.registered'
+             AND NEW.metadata->>'slug' LIKE '${slugPrefix}%' THEN
+            RAISE EXCEPTION 'forced audit failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+      `),
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE TRIGGER ${functionName} BEFORE INSERT ON audit_logs ` +
+          `FOR EACH ROW EXECUTE FUNCTION ${functionName}();`,
+      ),
+    );
+
+    try {
+      const result = await registerOrganization({
+        orgName,
+        rt: "003",
+        rw: "004",
+        admin: {
+          name: "Admin Rollback",
+          username,
+          password: PASSWORD,
+        },
+      });
+
+      expect(result).toMatchObject({ ok: false, code: "INTERNAL" });
+
+      const remainingOrgs = await db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.name, orgName));
+      const remainingUsers = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, username));
+      const orphanRoles = await db
+        .select({ id: roles.id })
+        .from(roles)
+        .leftJoin(organizations, eq(organizations.id, roles.orgId))
+        .where(isNull(organizations.id));
+
+      expect(remainingOrgs).toHaveLength(0);
+      expect(remainingUsers).toHaveLength(0);
+      expect(orphanRoles).toHaveLength(0);
+    } finally {
+      await db.execute(
+        sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON audit_logs;`),
+      );
+      await db.execute(
+        sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
+      );
+    }
+  });
+
+  it("menolak username kembar tanpa menyisakan data", async () => {
+    const username = `admin-dup-${suffix}`;
+    const first = await registerOrganization({
+      orgName: `RT Dup A ${suffix}`,
+      rt: "005",
+      rw: "006",
+      admin: { name: "Admin Dup", username, password: PASSWORD },
+    });
+
+    if (!first.ok) {
+      throw new Error(first.error);
+    }
+    createdOrgIds.push(first.data.orgId);
+
+    const secondOrgName = `RT Dup B ${suffix}`;
+    const second = await registerOrganization({
+      orgName: secondOrgName,
+      rt: "007",
+      rw: "008",
+      admin: {
+        name: "Admin Dup",
+        username: username.toUpperCase(),
+        password: PASSWORD,
+      },
+    });
+
+    expect(second).toMatchObject({
+      ok: false,
+      code: "USERNAME_TAKEN",
+      error: "Username sudah digunakan",
+    });
+
+    const db = getDb();
+    const remainingOrgs = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.name, secondOrgName));
+    const userRows = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.username, username));
+
+    expect(remainingOrgs).toHaveLength(0);
+    expect(userRows).toHaveLength(1);
+  });
+
+  it("menghasilkan slug berbeda dan valid untuk nama reserved dan kembar", async () => {
+    const first = await registerOrganization({
+      orgName: "Masuk",
+      rt: "010",
+      rw: "011",
+      admin: {
+        name: "Admin Slug Satu",
+        username: `slug-one-${suffix}`,
+        password: PASSWORD,
+      },
+    });
+    const second = await registerOrganization({
+      orgName: "Masuk",
+      rt: "010",
+      rw: "011",
+      admin: {
+        name: "Admin Slug Dua",
+        username: `slug-two-${suffix}`,
+        password: PASSWORD,
+      },
+    });
+
+    if (!first.ok) {
+      throw new Error(first.error);
+    }
+    if (!second.ok) {
+      throw new Error(second.error);
+    }
+    createdOrgIds.push(first.data.orgId, second.data.orgId);
+
+    expect(first.data.slug).not.toBe("masuk");
+    expect(second.data.slug).not.toBe("masuk");
+    expect(first.data.slug).not.toBe(second.data.slug);
+    expect(first.data.slug).toMatch(/^masuk-\d+$/);
+    expect(second.data.slug).toMatch(/^masuk-\d+$/);
+    expect(first.data.slug).toMatch(VALID_SLUG);
+    expect(second.data.slug).toMatch(VALID_SLUG);
+  });
+});

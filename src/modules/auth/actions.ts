@@ -2,11 +2,17 @@
 
 import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
+import type { ZodError } from "zod";
 import { getDb } from "@/db";
 import { auditLogs, users } from "@/db/schema";
+import type { ActionResult } from "@/lib/errors";
 import { createSession, destroySession, getSession } from "@/lib/session";
 import { hashPassword, verifyPassword } from "./password";
 import { checkRateLimit, recordFailure, resetRateLimit } from "./rate-limit";
+import {
+  registerOrganization,
+  registerOrganizationSchema,
+} from "./register";
 import { loginSchema } from "./validators";
 
 const LOGIN_FAILURE_MESSAGE = "Username atau password salah";
@@ -24,6 +30,15 @@ const IP_LIMIT = {
   windowMs: FIFTEEN_MINUTES,
   blockMs: FIFTEEN_MINUTES,
 };
+
+const REGISTER_LIMIT = {
+  max: 5,
+  windowMs: 60 * 60 * 1000,
+  blockMs: 60 * 60 * 1000,
+};
+
+const REGISTER_BLOCKED_MESSAGE =
+  "Terlalu banyak pendaftaran. Coba lagi nanti.";
 
 // Dibuat sekali saat modul dimuat agar username yang tidak ada tetap melewati
 // verifikasi dengan biaya waktu yang serupa.
@@ -153,4 +168,62 @@ export async function logoutAction(): Promise<{ ok: true }> {
   }
 
   return { ok: true };
+}
+
+function toFieldErrors(error: ZodError): Record<string, string[]> {
+  const fieldErrors: Record<string, string[]> = {};
+
+  for (const issue of error.issues) {
+    const key =
+      issue.path.length > 0 ? issue.path.map(String).join(".") : "_form";
+    const messages = fieldErrors[key] ?? (fieldErrors[key] = []);
+    messages.push(issue.message);
+  }
+
+  return fieldErrors;
+}
+
+export type RegisterActionResult = ActionResult<{ slug: string }>;
+
+/**
+ * Pendaftaran RT bersifat publik. Rate limit dijalankan lebih dulu, lalu
+ * validasi, pembuatan data secara atomik, dan sesi untuk admin baru.
+ */
+export async function registerOrganizationAction(
+  input: unknown,
+): Promise<RegisterActionResult> {
+  const ip = await getClientIp();
+  const key = `register:ip:${ip}`;
+  const status = await checkRateLimit(key, REGISTER_LIMIT);
+
+  if (status.blocked) {
+    return {
+      ok: false,
+      error: REGISTER_BLOCKED_MESSAGE,
+      code: "RATE_LIMITED",
+    };
+  }
+
+  await recordFailure(key, REGISTER_LIMIT);
+
+  const parsed = registerOrganizationSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Data pendaftaran tidak valid.",
+      code: "VALIDATION",
+      fieldErrors: toFieldErrors(parsed.error),
+    };
+  }
+
+  const result = await registerOrganization(parsed.data);
+
+  if (!result.ok) {
+    return { ok: false, error: result.error, code: result.code };
+  }
+
+  await createSession(result.data.adminUserId);
+
+  return { ok: true, data: { slug: result.data.slug } };
 }
