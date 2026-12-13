@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closeDatabase, getDb } from "@/db";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+} from "@/db/client";
 import { organizations, roles } from "@/modules/auth/schema";
+import { requireTestDatabase } from "@/test/db";
 import { scoped } from "./scope";
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-}
+const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 describe("scoped", () => {
@@ -24,6 +26,8 @@ describe("scoped", () => {
 
 describeWithDatabase("scoped dengan database", () => {
   const suffix = randomUUID();
+  let connection: DatabaseConnection;
+  let db: Database;
   let orgAId: string;
   let orgBId: string;
   let roleAId: string;
@@ -31,7 +35,9 @@ describeWithDatabase("scoped dengan database", () => {
   let roleAName: string;
 
   beforeAll(async () => {
-    const db = getDb();
+    connection = createDatabase(testDatabaseUrl as string);
+    db = connection.db;
+
     const [orgA, orgB] = await db
       .insert(organizations)
       .values([
@@ -65,16 +71,14 @@ describeWithDatabase("scoped dengan database", () => {
   });
 
   afterAll(async () => {
-    const db = getDb();
     await db.delete(roles).where(inArray(roles.orgId, [orgAId, orgBId]));
     await db
       .delete(organizations)
       .where(inArray(organizations.id, [orgAId, orgBId]));
-    await closeDatabase();
+    await connection.pool.end();
   });
 
   it("where selalu membatasi org_id dan menyembunyikan organisasi lain", async () => {
-    const db = getDb();
     const rows = await db
       .select({ id: roles.id, orgId: roles.orgId })
       .from(roles)
@@ -87,7 +91,6 @@ describeWithDatabase("scoped dengan database", () => {
   });
 
   it("where menggabungkan kondisi tambahan setelah org_id", async () => {
-    const db = getDb();
     const rows = await db
       .select({ id: roles.id })
       .from(roles)
@@ -97,7 +100,6 @@ describeWithDatabase("scoped dengan database", () => {
   });
 
   it("values menimpa org_id saat data dimasukkan", async () => {
-    const db = getDb();
     const values = scoped(orgAId).values(roles, {
       orgId: orgBId,
       name: `Peran Tambahan ${suffix}`,

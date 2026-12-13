@@ -31,6 +31,20 @@ export function getDb(): Database {
   return getConnection().db;
 }
 
+/**
+ * Mengganti koneksi global saat test agar modul aplikasi memakai database uji
+ * yang sama tanpa membaca DATABASE_URL aplikasi.
+ */
+export function setDatabaseForTests(
+  connection: DatabaseConnection | undefined,
+): void {
+  if (process.env.NODE_ENV !== "test") {
+    throw new Error("setDatabaseForTests hanya tersedia saat test.");
+  }
+
+  globalForDatabase.__simrtDatabase = connection;
+}
+
 export function getPool(): DatabaseConnection["pool"] {
   return getConnection().pool;
 }

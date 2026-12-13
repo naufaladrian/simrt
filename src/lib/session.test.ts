@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDatabase, getDb } from "@/db";
+import { setDatabaseForTests } from "@/db";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+} from "@/db/client";
+import { requireTestDatabase } from "@/test/db";
 import {
   createSession,
   destroyAllSessions,
@@ -39,10 +45,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Test yang membutuhkan database hanya berjalan bila TEST_DATABASE_URL diisi.
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-}
+const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 function hashToken(token: string): string {
@@ -52,12 +55,17 @@ function hashToken(token: string): string {
 describeWithDatabase("sesi", () => {
   const suffix = randomUUID();
   const username = `uji-sesi-${suffix}`;
+  let connection: DatabaseConnection;
+  let db: Database;
   let orgId: string;
   let roleId: string;
   let userId: string;
 
   beforeAll(async () => {
-    const db = getDb();
+    connection = createDatabase(testDatabaseUrl as string);
+    setDatabaseForTests(connection);
+    db = connection.db;
+
     const [org] = await db
       .insert(organizations)
       .values({
@@ -90,18 +98,17 @@ describeWithDatabase("sesi", () => {
 
   beforeEach(async () => {
     mocks.jar.clear();
-    const db = getDb();
     await db.delete(sessions).where(eq(sessions.userId, userId));
     await db.update(users).set({ status: "active" }).where(eq(users.id, userId));
   });
 
   afterAll(async () => {
-    const db = getDb();
     await db.delete(sessions).where(eq(sessions.userId, userId));
     await db.delete(users).where(eq(users.id, userId));
     await db.delete(roles).where(eq(roles.id, roleId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
-    await closeDatabase();
+    setDatabaseForTests(undefined);
+    await connection.pool.end();
   });
 
   it("membuat sesi dan mengembalikan data pengguna", async () => {
@@ -124,7 +131,7 @@ describeWithDatabase("sesi", () => {
     await createSession(userId);
     const token = mocks.jar.get(SESSION_COOKIE_NAME) as string;
 
-    const rows = await getDb()
+    const rows = await db
       .select({ id: sessions.id })
       .from(sessions)
       .where(eq(sessions.userId, userId));
@@ -139,7 +146,7 @@ describeWithDatabase("sesi", () => {
     const token = mocks.jar.get(SESSION_COOKIE_NAME) as string;
     const sessionId = hashToken(token);
 
-    await getDb()
+    await db
       .update(sessions)
       .set({ expiresAt: new Date(Date.now() - 1_000) })
       .where(eq(sessions.id, sessionId));
@@ -153,14 +160,14 @@ describeWithDatabase("sesi", () => {
     const sessionId = hashToken(token);
     const almostExpired = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000);
 
-    await getDb()
+    await db
       .update(sessions)
       .set({ expiresAt: almostExpired })
       .where(eq(sessions.id, sessionId));
 
     expect(await getSession()).not.toBeNull();
 
-    const [row] = await getDb()
+    const [row] = await db
       .select({ expiresAt: sessions.expiresAt })
       .from(sessions)
       .where(eq(sessions.id, sessionId));
@@ -181,7 +188,7 @@ describeWithDatabase("sesi", () => {
     expect(await getSession()).toBeNull();
     expect(mocks.jar.has(SESSION_COOKIE_NAME)).toBe(false);
 
-    const rows = await getDb()
+    const rows = await db
       .select({ id: sessions.id })
       .from(sessions)
       .where(eq(sessions.id, hashToken(token)));
@@ -200,7 +207,7 @@ describeWithDatabase("sesi", () => {
 
     await destroyAllSessions(userId, secondId);
 
-    const remaining = await getDb()
+    const remaining = await db
       .select({ id: sessions.id })
       .from(sessions)
       .where(eq(sessions.userId, userId));
@@ -209,7 +216,7 @@ describeWithDatabase("sesi", () => {
     expect((await getSession())?.user.id).toBe(userId);
 
     await destroyAllSessions(userId);
-    const afterAllDestroyed = await getDb()
+    const afterAllDestroyed = await db
       .select({ id: sessions.id })
       .from(sessions)
       .where(eq(sessions.userId, userId));
@@ -219,7 +226,7 @@ describeWithDatabase("sesi", () => {
   it("menolak sesi milik pengguna nonaktif", async () => {
     await createSession(userId);
 
-    await getDb()
+    await db
       .update(users)
       .set({ status: "disabled" })
       .where(eq(users.id, userId));

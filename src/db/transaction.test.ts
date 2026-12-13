@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { requireTestDatabase } from "../test/db";
 import { createDatabase } from "./client";
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = requireTestDatabase();
 const itWithDatabase = databaseUrl ? it : it.skip;
 
 describe("transaksi database", () => {

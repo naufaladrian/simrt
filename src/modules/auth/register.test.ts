@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray, isNull, sql } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vitest";
-import { closeDatabase, getDb } from "@/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { setDatabaseForTests } from "@/db";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+} from "@/db/client";
+import { requireTestDatabase } from "@/test/db";
 import { getDefaultRoles } from "./default-roles";
 import { verifyPassword } from "./password";
 import { registerOrganization } from "./register";
@@ -14,10 +20,7 @@ import {
   users,
 } from "./schema";
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-}
+const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 const PASSWORD = "KataSandi123";
@@ -26,10 +29,16 @@ const VALID_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 describeWithDatabase("registerOrganization", () => {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
   const createdOrgIds: string[] = [];
+  let connection: DatabaseConnection;
+  let db: Database;
+
+  beforeAll(() => {
+    connection = createDatabase(testDatabaseUrl as string);
+    setDatabaseForTests(connection);
+    db = connection.db;
+  });
 
   afterAll(async () => {
-    const db = getDb();
-
     if (createdOrgIds.length > 0) {
       await db.delete(auditLogs).where(inArray(auditLogs.orgId, createdOrgIds));
       await db.delete(sessions).where(inArray(sessions.orgId, createdOrgIds));
@@ -43,7 +52,8 @@ describeWithDatabase("registerOrganization", () => {
         .where(inArray(organizations.id, createdOrgIds));
     }
 
-    await closeDatabase();
+    setDatabaseForTests(undefined);
+    await connection.pool.end();
   });
 
   it("membuat organisasi, lima peran, izin, admin, dan audit secara atomik", async () => {
@@ -64,7 +74,6 @@ describeWithDatabase("registerOrganization", () => {
     }
     createdOrgIds.push(result.data.orgId);
 
-    const db = getDb();
     const [org] = await db
       .select()
       .from(organizations)
@@ -146,7 +155,6 @@ describeWithDatabase("registerOrganization", () => {
   });
 
   it("rollback penuh saat penulisan audit gagal", async () => {
-    const db = getDb();
     const functionName = `reject_registration_audit_${suffix}`;
     const orgName = `Rollback Audit ${suffix}`;
     const username = `rollback-admin-${suffix}`;
@@ -245,7 +253,6 @@ describeWithDatabase("registerOrganization", () => {
       error: "Username sudah digunakan",
     });
 
-    const db = getDb();
     const remainingOrgs = await db
       .select({ id: organizations.id })
       .from(organizations)

@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { closeDatabase, getDb } from "@/db";
+import { setDatabaseForTests } from "@/db";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+} from "@/db/client";
+import { requireTestDatabase } from "@/test/db";
 import { auditLogs, organizations, roles, users } from "@/modules/auth/schema";
 import { secureAction } from "./action";
 import type { PermissionAction, Permissions } from "./permissions";
@@ -19,16 +25,19 @@ vi.mock("./permissions", async (importOriginal) => {
   return { ...actual, getSessionPermissions: mocks.getSessionPermissions };
 });
 
-// Test tanpa database tetap membutuhkan URL agar getDb() dapat membuat pool
-// (tanpa benar-benar menghubungkan) saat handler tidak memakai database.
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-} else if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL =
-    "postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder";
-}
+const testDatabaseUrl = requireTestDatabase();
 const itWithDatabase = testDatabaseUrl ? it : it.skip;
+const PLACEHOLDER_DATABASE_URL =
+  "postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder";
+
+let connection: DatabaseConnection;
+let db: Database;
+
+beforeAll(() => {
+  connection = createDatabase(testDatabaseUrl ?? PLACEHOLDER_DATABASE_URL);
+  setDatabaseForTests(connection);
+  db = connection.db;
+});
 
 const baseSession: Session = {
   sessionId: "sesi-uji",
@@ -64,7 +73,8 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
-  await closeDatabase();
+  setDatabaseForTests(undefined);
+  await connection.pool.end();
 });
 
 describe("secureAction", () => {
@@ -215,7 +225,6 @@ describe("secureAction", () => {
 itWithDatabase(
   "membatalkan perubahan dan audit saat handler melempar error",
   async () => {
-    const db = getDb();
     const suffix = randomUUID();
     const [org] = await db
       .insert(organizations)

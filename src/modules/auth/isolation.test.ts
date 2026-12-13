@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closeDatabase, getDb } from "@/db";
+import { setDatabaseForTests } from "@/db";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+} from "@/db/client";
 import { scoped } from "@/lib/scope";
+import { requireTestDatabase } from "@/test/db";
 import { registerOrganization } from "./register";
 import {
   auditLogs,
@@ -13,22 +19,25 @@ import {
   users,
 } from "./schema";
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-}
+const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 const PASSWORD = "KataSandi123";
 
 describeWithDatabase("isolasi organisasi", () => {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  let connection: DatabaseConnection;
+  let db: Database;
   let orgAId: string;
   let orgBId: string;
   let adminAId: string;
   let adminBId: string;
 
   beforeAll(async () => {
+    connection = createDatabase(testDatabaseUrl as string);
+    setDatabaseForTests(connection);
+    db = connection.db;
+
     const first = await registerOrganization({
       orgName: `RT Isolasi A ${suffix}`,
       rt: "030",
@@ -64,7 +73,6 @@ describeWithDatabase("isolasi organisasi", () => {
   });
 
   afterAll(async () => {
-    const db = getDb();
     const orgIds = [orgAId, orgBId];
 
     await db.delete(auditLogs).where(inArray(auditLogs.orgId, orgIds));
@@ -78,12 +86,11 @@ describeWithDatabase("isolasi organisasi", () => {
       .delete(organizations)
       .where(inArray(organizations.id, orgIds));
 
-    await closeDatabase();
+    setDatabaseForTests(undefined);
+    await connection.pool.end();
   });
 
   it("tidak dapat membaca roles, users, atau audit_logs organisasi lain", async () => {
-    const db = getDb();
-
     const roleRows = await db
       .select({ id: roles.id, orgId: roles.orgId })
       .from(roles)
@@ -122,7 +129,6 @@ describeWithDatabase("isolasi organisasi", () => {
   });
 
   it("values tidak bisa dipaksa menulis ke organisasi lain", async () => {
-    const db = getDb();
     const roleName = `Peran Curang ${suffix}`;
     const values = scoped(orgAId).values(roles, {
       orgId: orgBId,

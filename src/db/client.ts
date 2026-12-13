@@ -19,9 +19,14 @@ export function createDatabase(
     connectionTimeoutMillis: opts.connectionTimeoutMillis ?? 10_000,
   });
 
-  // Catat pesan singkat tanpa URL agar error koneksi idle tidak menjatuhkan proses.
+  // Catat hanya jenis dan kode error; pesan driver dapat memuat URL, host,
+  // pengguna, atau nama database.
   pool.on("error", (error: Error) => {
-    console.error("Koneksi database idle gagal:", error.message);
+    const code = (error as NodeJS.ErrnoException).code;
+    console.error(
+      "Koneksi database idle gagal:",
+      code ? `${error.name} (${code})` : error.name,
+    );
   });
 
   const db = drizzle({ client: pool, schema });

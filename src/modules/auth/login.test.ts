@@ -9,8 +9,14 @@ import {
   it,
   vi,
 } from "vitest";
-import { closeDatabase, getDb } from "@/db";
+import { setDatabaseForTests } from "@/db";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+} from "@/db/client";
 import { SESSION_COOKIE_NAME } from "@/lib/session";
+import { requireTestDatabase } from "@/test/db";
 import { loginAction } from "./actions";
 import { hashPassword } from "./password";
 import {
@@ -57,10 +63,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Test yang membutuhkan database hanya berjalan bila TEST_DATABASE_URL diisi.
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-}
+const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 const FAILURE_MESSAGE = "Username atau password salah";
@@ -73,6 +76,8 @@ describeWithDatabase("loginAction", () => {
   const suffix = randomUUID();
   const username = `uji-login-${suffix}`;
   const disabledUsername = `uji-login-nonaktif-${suffix}`;
+  let connection: DatabaseConnection;
+  let db: Database;
   let orgId: string;
   let roleId: string;
   let userId: string;
@@ -82,7 +87,10 @@ describeWithDatabase("loginAction", () => {
   const nextIp = () => `198.51.100.${ipCounter++}-${suffix}`;
 
   beforeAll(async () => {
-    const db = getDb();
+    connection = createDatabase(testDatabaseUrl as string);
+    setDatabaseForTests(connection);
+    db = connection.db;
+
     const [org] = await db
       .insert(organizations)
       .values({
@@ -131,7 +139,6 @@ describeWithDatabase("loginAction", () => {
     mocks.jar.clear();
     mocks.state.ip = nextIp();
 
-    const db = getDb();
     await db.delete(auditLogs).where(eq(auditLogs.orgId, orgId));
     await db
       .delete(sessions)
@@ -147,7 +154,6 @@ describeWithDatabase("loginAction", () => {
   });
 
   afterAll(async () => {
-    const db = getDb();
     await db.delete(rateLimits).where(like(rateLimits.key, "login:%"));
     await db.delete(auditLogs).where(eq(auditLogs.orgId, orgId));
     await db
@@ -158,7 +164,8 @@ describeWithDatabase("loginAction", () => {
       .where(inArray(users.id, [userId, disabledUserId]));
     await db.delete(roles).where(eq(roles.id, roleId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
-    await closeDatabase();
+    setDatabaseForTests(undefined);
+    await connection.pool.end();
   });
 
   it("berhasil masuk, menormalkan username, dan mencatat audit", async () => {
@@ -173,13 +180,13 @@ describeWithDatabase("loginAction", () => {
     });
     expect(mocks.jar.has(SESSION_COOKIE_NAME)).toBe(true);
 
-    const [user] = await getDb()
+    const [user] = await db
       .select({ lastLoginAt: users.lastLoginAt })
       .from(users)
       .where(eq(users.id, userId));
     expect(user.lastLoginAt).not.toBeNull();
 
-    const logs = await getDb()
+    const logs = await db
       .select({ action: auditLogs.action })
       .from(auditLogs)
       .where(eq(auditLogs.orgId, orgId));
@@ -205,7 +212,7 @@ describeWithDatabase("loginAction", () => {
     expect(disabled).toEqual({ ok: false, error: FAILURE_MESSAGE });
 
     // Username yang tidak dikenal tidak menulis audit karena org_id tidak ada.
-    const logs = await getDb()
+    const logs = await db
       .select({ action: auditLogs.action })
       .from(auditLogs)
       .where(eq(auditLogs.orgId, orgId));

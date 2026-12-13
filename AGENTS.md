@@ -142,6 +142,7 @@ Setiap Server Action mengikuti urutan ini, lewat helper bersama (mis. `secureAct
 4. Jalankan `npm run dev` dan uji alur yang diubah dengan peran yang sesuai. Uji juga satu peran tanpa izin untuk memastikan aksi ditolak di server, bukan hanya disembunyikan.
 5. Periksa 375px dan desktop, dan pastikan tidak ada error di console.
 6. Jika menyentuh skema: migrasi ter-generate, bisa dijalankan dari database kosong, dan seed tetap berjalan.
+7. Test database wajib memakai `TEST_DATABASE_URL` dan tidak pernah `DATABASE_URL`.
 
 Belum ada test runner. Jika tugas menambah logika uang, saldo, atau izin, tambahkan test dengan runner yang disepakati dan sebutkan di laporan.
 

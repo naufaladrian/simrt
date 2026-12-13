@@ -15,6 +15,13 @@
       "when": 1797148217700,
       "tag": "0001_thankful_tyrannus",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797168988168,
+      "tag": "0002_curvy_prowler",
+      "breakpoints": true
     }
   ]
 }

@@ -1,19 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closeDatabase, getDb } from "@/db";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+} from "@/db/client";
+import { requireTestDatabase } from "@/test/db";
 import { assertNotLastSuperAdmin } from "./guards";
 import { hashPassword } from "./password";
 import { organizations, roles, users } from "./schema";
 
-const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-if (testDatabaseUrl) {
-  process.env.DATABASE_URL = testDatabaseUrl;
-}
+const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 describeWithDatabase("assertNotLastSuperAdmin", () => {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+  let connection: DatabaseConnection;
+  let db: Database;
   let orgId: string;
   let firstAdminId: string;
   let secondAdminId: string;
@@ -21,7 +25,8 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
   let archivedRoleAdminId: string;
 
   beforeAll(async () => {
-    const db = getDb();
+    connection = createDatabase(testDatabaseUrl as string);
+    db = connection.db;
     const [org] = await db
       .insert(organizations)
       .values({
@@ -92,16 +97,13 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
   });
 
   afterAll(async () => {
-    const db = getDb();
     await db.delete(users).where(eq(users.orgId, orgId));
     await db.delete(roles).where(eq(roles.orgId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
-    await closeDatabase();
+    await connection.pool.end();
   });
 
   it("melempar LAST_SUPER_ADMIN bila admin terakhir, dan lolos bila ada admin aktif lain", async () => {
-    const db = getDb();
-
     // Hanya Admin Satu yang aktif; admin nonaktif dan peran arsip tidak dihitung.
     await db
       .update(users)
