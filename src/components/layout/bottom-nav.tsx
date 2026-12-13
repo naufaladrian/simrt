@@ -1,0 +1,162 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+
+import { Modal } from "@/components/ui/modal";
+import { cn } from "@/components/ui/cn";
+import { ChevronRightIcon, MenuIcon } from "./icons";
+import {
+  NAV_ITEMS,
+  PRIMARY_MOBILE_ITEMS,
+  isNavItemActive,
+} from "./nav-items";
+
+export function BottomNav() {
+  const pathname = usePathname();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuActive = !PRIMARY_MOBILE_ITEMS.some((item) =>
+    isNavItemActive(pathname, item.href),
+  );
+
+  return (
+    <>
+      <nav
+        aria-label="Menu utama"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden"
+      >
+        <ul className="grid grid-cols-5">
+          {PRIMARY_MOBILE_ITEMS.map((item) => {
+            const active = isNavItemActive(pathname, item.href);
+            const Icon = item.icon;
+
+            return (
+              <li key={item.href} className="min-w-0">
+                <Link
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] transition-colors",
+                    active
+                      ? "font-semibold text-brand-800"
+                      : "font-medium text-neutral-500 hover:text-neutral-700",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "absolute inset-x-3 top-0 h-0.5 rounded-full",
+                      active ? "bg-brand-600" : "bg-transparent",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <Icon
+                    className={cn(
+                      "h-5 w-5 shrink-0",
+                      active ? "text-brand-700" : "text-neutral-400",
+                    )}
+                  />
+                  <span className="w-full truncate text-center">
+                    {item.label}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+          <li className="min-w-0">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+              className={cn(
+                "relative flex min-h-14 w-full flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] transition-colors",
+                menuActive
+                  ? "font-semibold text-brand-800"
+                  : "font-medium text-neutral-500 hover:text-neutral-700",
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute inset-x-3 top-0 h-0.5 rounded-full",
+                  menuActive ? "bg-brand-600" : "bg-transparent",
+                )}
+                aria-hidden="true"
+              />
+              <MenuIcon
+                className={cn(
+                  "h-5 w-5 shrink-0",
+                  menuActive ? "text-brand-700" : "text-neutral-400",
+                )}
+              />
+              <span className="w-full truncate text-center">Menu</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+
+      <Modal
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        title="Menu"
+        description="Pilih halaman area pengurus yang ingin dibuka."
+        footer={
+          <p className="text-xs text-neutral-500">
+            Tekan Esc atau ketuk di luar panel untuk menutup.
+          </p>
+        }
+      >
+        <nav aria-label="Menu lengkap">
+          <ul className="space-y-1">
+            {NAV_ITEMS.map((item) => {
+              const active = isNavItemActive(pathname, item.href);
+              const Icon = item.icon;
+
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    onClick={() => setMenuOpen(false)}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "group flex min-h-14 items-center gap-3 rounded-md px-3 py-2 transition-colors",
+                      active
+                        ? "bg-brand-50 text-brand-800"
+                        : "text-neutral-700 hover:bg-neutral-100",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid h-9 w-9 shrink-0 place-items-center rounded-md",
+                        active
+                          ? "bg-brand-100 text-brand-700"
+                          : "bg-neutral-100 text-neutral-500 group-hover:text-neutral-700",
+                      )}
+                      aria-hidden="true"
+                    >
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={cn(
+                          "block truncate text-sm",
+                          active ? "font-semibold" : "font-medium",
+                        )}
+                      >
+                        {item.label}
+                      </span>
+                      <span className="block truncate text-xs text-neutral-500">
+                        {item.description}
+                      </span>
+                    </span>
+                    <ChevronRightIcon className="h-4 w-4 shrink-0 text-neutral-400" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </Modal>
+    </>
+  );
+}

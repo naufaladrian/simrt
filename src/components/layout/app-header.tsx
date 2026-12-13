@@ -1,0 +1,39 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+
+import { ShieldCheckIcon } from "./icons";
+import { getNavItem } from "./nav-items";
+
+export function AppHeader() {
+  const pathname = usePathname();
+  const current = getNavItem(pathname);
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-neutral-200 bg-neutral-50/90 backdrop-blur">
+      <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand-600 text-xs font-bold text-white lg:hidden"
+            aria-hidden="true"
+          >
+            RT
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-neutral-900">
+              {current.label}
+            </p>
+            <p className="truncate text-xs text-neutral-500">
+              {current.description}
+            </p>
+          </div>
+        </div>
+
+        <span className="hidden items-center gap-2 rounded-md border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-600 sm:flex">
+          <ShieldCheckIcon className="h-4 w-4 text-brand-600" />
+          Area pengurus
+        </span>
+      </div>
+    </header>
+  );
+}
