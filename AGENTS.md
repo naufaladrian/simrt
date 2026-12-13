@@ -67,6 +67,11 @@ Aturan impor:
   - Pendaftaran RT baru membuat organisasi, peran bawaan (Super Admin, Sekretaris, Bendahara, Seksi Kegiatan), kategori bawaan, dan akun Super Admin dalam **satu transaksi database**.
   - Halaman publik diakses lewat `slug` organisasi dan hanya membaca data organisasi itu.
   - Setiap modul wajib punya test isolasi: pengguna organisasi A tidak dapat membaca atau mengubah data organisasi B.
+- Semua query tabel bisnis ber-`org_id` memakai helper `scoped(orgId)` dari `lib/scope.ts`; `orgId` selalu berasal dari sesi, bukan input klien.
+  - `scoped(orgId).where(tabel, ...kondisi)` selalu menambahkan `org_id` sebelum kondisi tambahan.
+  - `scoped(orgId).values(tabel, data)` menimpa `org_id` pada data sehingga nilai dari klien diabaikan.
+  - Jangan menulis `eq(tabel.orgId, ...)` manual di query modul.
+  - Tabel lintas organisasi seperti `organizations` dan `rate_limits` tidak memakai helper ini.
 
 ## Alur tulis data (wajib sama di semua modul)
 
