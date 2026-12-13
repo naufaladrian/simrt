@@ -7,7 +7,7 @@ const itWithDatabase = databaseUrl ? it : it.skip;
 
 describe("transaksi database", () => {
   itWithDatabase(
-    "menggulung insert lewat koneksi pooled",
+    "menggulung insert lewat Pool node-postgres",
     async () => {
       const { db, pool } = createDatabase(databaseUrl as string);
 

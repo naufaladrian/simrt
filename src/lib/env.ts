@@ -10,11 +10,31 @@ const postgresUrl = (name: string) =>
       `${name} harus berupa URL PostgreSQL (postgres:// atau postgresql://).`,
     );
 
+const emptyToUndefined = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
+const optionalPostgresUrl = (name: string) =>
+  z.preprocess(emptyToUndefined, postgresUrl(name).optional());
+
+const optionalPositiveInteger = (name: string) =>
+  z.preprocess(
+    emptyToUndefined,
+    z
+      .string({ error: `${name} harus berupa bilangan bulat positif.` })
+      .trim()
+      .regex(/^\d+$/, `${name} harus berupa bilangan bulat positif.`)
+      .transform((value) => Number(value))
+      .refine((value) => value > 0, `${name} harus berupa bilangan bulat positif.`)
+      .optional(),
+  );
+
 const databaseEnvSchema = z.object({
-  // Pooled: dipakai aplikasi (src/db/index.ts).
+  // URL PostgreSQL untuk aplikasi (src/db/index.ts).
   DATABASE_URL: postgresUrl("DATABASE_URL"),
-  // Direct: khusus drizzle-kit (migrate/studio).
-  DATABASE_URL_UNPOOLED: postgresUrl("DATABASE_URL_UNPOOLED"),
+  // URL PostgreSQL khusus drizzle-kit (migrate/studio); boleh kosong dan memakai DATABASE_URL.
+  DATABASE_URL_UNPOOLED: optionalPostgresUrl("DATABASE_URL_UNPOOLED"),
+  // Batas maksimum koneksi di pool; boleh kosong untuk memakai default driver.
+  DATABASE_POOL_MAX: optionalPositiveInteger("DATABASE_POOL_MAX"),
 });
 
 export type DatabaseEnv = z.infer<typeof databaseEnvSchema>;
@@ -51,7 +71,11 @@ export function getDatabaseUrl(): string {
 }
 
 export function getUnpooledDatabaseUrl(): string {
-  return getDatabaseEnv().DATABASE_URL_UNPOOLED;
+  return getDatabaseEnv().DATABASE_URL_UNPOOLED ?? getDatabaseUrl();
+}
+
+export function getDatabasePoolMax(): number | undefined {
+  return getDatabaseEnv().DATABASE_POOL_MAX;
 }
 
 export const env = {
@@ -60,5 +84,8 @@ export const env = {
   },
   get DATABASE_URL_UNPOOLED() {
     return getUnpooledDatabaseUrl();
+  },
+  get DATABASE_POOL_MAX() {
+    return getDatabasePoolMax();
   },
 };

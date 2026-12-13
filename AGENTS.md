@@ -59,7 +59,7 @@ Aturan impor:
 - **Tidak ada hapus permanen** untuk data warga, transaksi, kegiatan, dan pengguna. Pakai `archived_at` + alasan, atau `cancelled_at` + `cancel_reason`. Perubahan penting dicatat ke audit log.
 - Perhitungan saldo dan laporan selalu mengabaikan transaksi yang dibatalkan.
 - Tipe transaksi: `kas_rutin` (wajib terkait warga), `income` (tanpa warga), `expense`. Kategori dikelola di tabel kategori.
-- Operasi multi-langkah (misalnya membatalkan transaksi + audit log) harus dalam satu transaksi database. Driver HTTP Neon tidak mendukung transaksi interaktif, jadi untuk kasus ini pakai koneksi yang mendukungnya, dan jelaskan pilihannya di `src/db/index.ts`.
+- Operasi multi-langkah (misalnya membatalkan transaksi + audit log) harus dalam satu transaksi database. Aplikasi memakai satu driver `pg` (node-postgres) yang mendukung transaksi interaktif, jadi jalankan operasi tersebut di dalam `db.transaction`. Pindah antar-PostgreSQL cukup dengan mengganti URL di env.
 - **Tenancy: multi-RT.** Satu aplikasi melayani banyak RT/RW, dan setiap RT adalah satu organisasi (`organizations`).
   - Semua tabel data bisnis (warga, transaksi, kategori, kegiatan, dokumentasi, jabatan, periode, peran, pengguna, audit log) punya kolom `org_id` (NOT NULL, foreign key, ber-indeks).
   - `org_id` selalu diambil dari sesi di server, tidak pernah dari input klien. Semua query lewat satu helper terscope (mis. `getOrgScopedDb(orgId)`); dilarang memfilter `org_id` manual di tiap query.
