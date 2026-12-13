@@ -4,6 +4,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -137,6 +138,14 @@ export const sessions = pgTable(
     check("sessions_id_sha256_hex", sql`${table.id} ~ '^[0-9a-f]{64}$'`),
   ],
 );
+
+// Penghitung percobaan lintas organisasi (misalnya login per username+IP).
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  blockedUntil: timestamp("blocked_until", { withTimezone: true }),
+});
 
 export const auditLogs = pgTable(
   "audit_logs",

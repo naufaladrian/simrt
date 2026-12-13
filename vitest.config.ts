@@ -5,6 +5,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": resolve(process.cwd(), "src"),
+      // Penanda khusus Server Component tidak dapat dijalankan di Node biasa.
+      "server-only": resolve(process.cwd(), "node_modules/server-only/empty.js"),
     },
   },
   test: {

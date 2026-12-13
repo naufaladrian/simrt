@@ -8,6 +8,13 @@
       "when": 1797130267359,
       "tag": "0000_auth_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797148217700,
+      "tag": "0001_thankful_tyrannus",
+      "breakpoints": true
     }
   ]
 }
