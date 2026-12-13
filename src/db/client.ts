@@ -1,20 +1,27 @@
-import { neonConfig, Pool } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-serverless";
-import ws from "ws";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import * as schema from "./schema";
 
-// Driver neon-serverless lewat WebSocket dipilih karena Pool mendukung
-// transaksi interaktif (db.transaction). Driver neon-http hanya mendukung
-// transaksi non-interaktif, sedangkan node-postgres bukan driver Neon.
-// `ws` dipakai agar tetap kompatibel di Node.js < 22 yang belum punya WebSocket.
-neonConfig.webSocketConstructor = ws;
+// Satu driver pg dipakai agar bisa berpindah antar-PostgreSQL hanya lewat URL,
+// dan transaksi interaktif (db.transaction) didukung.
+export type Database = NodePgDatabase<typeof schema>;
+export type DbTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 export type DatabaseConnection = ReturnType<typeof createDatabase>;
 
-export function createDatabase(connectionString: string) {
+export function createDatabase(
+  connectionString: string,
+  opts: { max?: number; connectionTimeoutMillis?: number } = {},
+) {
   const pool = new Pool({
     connectionString,
-    connectionTimeoutMillis: 10_000,
+    max: opts.max ?? 5,
+    connectionTimeoutMillis: opts.connectionTimeoutMillis ?? 10_000,
+  });
+
+  // Catat pesan singkat tanpa URL agar error koneksi idle tidak menjatuhkan proses.
+  pool.on("error", (error: Error) => {
+    console.error("Koneksi database idle gagal:", error.message);
   });
 
   const db = drizzle({ client: pool, schema });

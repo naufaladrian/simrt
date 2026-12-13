@@ -1,22 +1,48 @@
 import "server-only";
 
-import { getDatabaseUrl } from "@/lib/env";
-import { createDatabase, type DatabaseConnection } from "./client";
+import { getDatabasePoolMax, getDatabaseUrl } from "@/lib/env";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseConnection,
+  type DbTransaction,
+} from "./client";
 
-// Koneksi aplikasi memakai DATABASE_URL pooled (Neon WebSocket Pool).
-// Pool ini mendukung transaksi interaktif; neon-http tidak mendukungnya.
 const globalForDatabase = globalThis as typeof globalThis & {
   __simrtDatabase?: DatabaseConnection;
 };
 
-const connection =
-  globalForDatabase.__simrtDatabase ?? createDatabase(getDatabaseUrl());
+// Buat koneksi saat pertama dibutuhkan agar impor modul tidak langsung
+// membutuhkan DATABASE_URL (misalnya saat build atau prerender).
+function getConnection(): DatabaseConnection {
+  const existing = globalForDatabase.__simrtDatabase;
+  if (existing) {
+    return existing;
+  }
 
-// Simpan singleton saat development agar hot reload tidak membuka pool baru terus-menerus.
-if (process.env.NODE_ENV !== "production") {
+  const connection = createDatabase(getDatabaseUrl(), {
+    max: getDatabasePoolMax(),
+  });
   globalForDatabase.__simrtDatabase = connection;
+  return connection;
 }
 
-export const db = connection.db;
-export const pool = connection.pool;
-export type { DatabaseConnection };
+export function getDb(): Database {
+  return getConnection().db;
+}
+
+export function getPool(): DatabaseConnection["pool"] {
+  return getConnection().pool;
+}
+
+export async function closeDatabase(): Promise<void> {
+  const connection = globalForDatabase.__simrtDatabase;
+  if (!connection) {
+    return;
+  }
+
+  globalForDatabase.__simrtDatabase = undefined;
+  await connection.pool.end();
+}
+
+export type { Database, DatabaseConnection, DbTransaction };

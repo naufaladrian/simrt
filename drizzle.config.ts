@@ -15,7 +15,7 @@ export default defineConfig({
   schema: "./src/db/schema.ts",
   out: "./drizzle",
   dbCredentials: {
-    // Migrasi memakai koneksi direct, bukan pooled.
+    // Migrasi memakai DATABASE_URL_UNPOOLED; nilainya boleh sama dengan DATABASE_URL.
     url: getUnpooledDatabaseUrl(),
   },
 });
