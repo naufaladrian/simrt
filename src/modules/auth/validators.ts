@@ -6,12 +6,40 @@ export const passwordSchema = z
   .min(8, "Kata sandi minimal 8 karakter.")
   .max(128, "Kata sandi maksimal 128 karakter.");
 
+export const USERNAME_MAX_LENGTH = 30;
+export const usernamePattern = /^[a-z0-9._-]+$/;
+
+export function normalizeUsername(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim().toLowerCase();
+
+  if (
+    normalized.length === 0 ||
+    normalized.length > USERNAME_MAX_LENGTH ||
+    !usernamePattern.test(normalized)
+  ) {
+    return null;
+  }
+
+  return normalized;
+}
+
 export const usernameSchema = z
   .string()
   .trim()
   .toLowerCase()
   .min(1, "Username wajib diisi.")
-  .max(64, "Username terlalu panjang.");
+  .max(
+    USERNAME_MAX_LENGTH,
+    `Username maksimal ${USERNAME_MAX_LENGTH} karakter.`,
+  )
+  .regex(
+    usernamePattern,
+    "Username hanya boleh berisi huruf, angka, titik, garis bawah, atau strip.",
+  );
 
 export const loginSchema = z.object({
   username: usernameSchema,

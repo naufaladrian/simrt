@@ -26,6 +26,43 @@ const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 const PASSWORD = "KataSandi123";
 const VALID_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+async function createSlugConflictTrigger(
+  db: Database,
+  functionName: string,
+  predicate: string,
+): Promise<void> {
+  await db.execute(
+    sql.raw(`
+      CREATE FUNCTION ${functionName}() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.slug ${predicate} THEN
+          RAISE EXCEPTION 'forced slug conflict' USING ERRCODE = '23505';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+    `),
+  );
+  await db.execute(
+    sql.raw(
+      `CREATE TRIGGER ${functionName} BEFORE INSERT ON organizations ` +
+        `FOR EACH ROW EXECUTE FUNCTION ${functionName}();`,
+    ),
+  );
+}
+
+async function dropSlugConflictTrigger(
+  db: Database,
+  functionName: string,
+): Promise<void> {
+  await db.execute(
+    sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON organizations;`),
+  );
+  await db.execute(
+    sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
+  );
+}
+
 describeWithDatabase("registerOrganization", () => {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
   const createdOrgIds: string[] = [];
@@ -303,5 +340,116 @@ describeWithDatabase("registerOrganization", () => {
     expect(second.data.slug).toMatch(/^masuk-\d+$/);
     expect(first.data.slug).toMatch(VALID_SLUG);
     expect(second.data.slug).toMatch(VALID_SLUG);
+  });
+
+  it("memberi slug unik untuk dua pendaftaran bersamaan dengan nama yang sama", async () => {
+    const orgName = `RT Paralel ${suffix}`;
+    const [first, second] = await Promise.all([
+      registerOrganization({
+        orgName,
+        rt: "014",
+        rw: "015",
+        admin: {
+          name: "Admin Paralel Satu",
+          username: `paralel-a-${suffix}`,
+          password: PASSWORD,
+        },
+      }),
+      registerOrganization({
+        orgName,
+        rt: "014",
+        rw: "015",
+        admin: {
+          name: "Admin Paralel Dua",
+          username: `paralel-b-${suffix}`,
+          password: PASSWORD,
+        },
+      }),
+    ]);
+
+    if (!first.ok) {
+      throw new Error(first.error);
+    }
+    if (!second.ok) {
+      throw new Error(second.error);
+    }
+    createdOrgIds.push(first.data.orgId, second.data.orgId);
+
+    expect(first.data.slug).not.toBe(second.data.slug);
+    expect(first.data.slug).toMatch(VALID_SLUG);
+    expect(second.data.slug).toMatch(VALID_SLUG);
+  });
+
+  it("mengulang bentrok slug dengan akhiran acak", async () => {
+    const base = `retry-slug-${suffix}`;
+    const functionName = `force_slug_conflict_${suffix}`;
+
+    await createSlugConflictTrigger(db, functionName, `= '${base}'`);
+
+    try {
+      const result = await registerOrganization({
+        orgName: `Retry Slug ${suffix}`,
+        rt: "016",
+        rw: "017",
+        admin: {
+          name: "Admin Retry",
+          username: `retry-admin-${suffix}`,
+          password: PASSWORD,
+        },
+      });
+
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
+      createdOrgIds.push(result.data.orgId);
+
+      expect(result.data.slug).toMatch(
+        new RegExp(`^${base}-[a-z0-9]{4}$`),
+      );
+    } finally {
+      await dropSlugConflictTrigger(db, functionName);
+    }
+  });
+
+  it("menyerah setelah sepuluh bentrok slug tanpa menyisakan data", async () => {
+    const base = `conflict-slug-${suffix}`;
+    const functionName = `always_conflict_slug_${suffix}`;
+    const orgName = `Conflict Slug ${suffix}`;
+    const username = `conflict-admin-${suffix}`;
+
+    await createSlugConflictTrigger(db, functionName, `LIKE '${base}%'`);
+
+    try {
+      const result = await registerOrganization({
+        orgName,
+        rt: "018",
+        rw: "019",
+        admin: {
+          name: "Admin Konflik",
+          username,
+          password: PASSWORD,
+        },
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        error: "Alamat halaman untuk RT ini sudah dipakai. Coba nama lain.",
+        code: "SLUG_CONFLICT",
+      });
+
+      const remainingOrgs = await db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.name, orgName));
+      const remainingUsers = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, username));
+
+      expect(remainingOrgs).toHaveLength(0);
+      expect(remainingUsers).toHaveLength(0);
+    } finally {
+      await dropSlugConflictTrigger(db, functionName);
+    }
   });
 });

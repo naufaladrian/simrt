@@ -39,6 +39,33 @@ const databaseEnvSchema = z.object({
 
 export type DatabaseEnv = z.infer<typeof databaseEnvSchema>;
 
+const optionalNonNegativeInteger = (name: string) =>
+  z.preprocess(
+    emptyToUndefined,
+    z
+      .string({ error: `${name} harus berupa bilangan bulat >= 0.` })
+      .trim()
+      .regex(/^\d+$/, `${name} harus berupa bilangan bulat >= 0.`)
+      .transform((value) => Number(value))
+      .refine(
+        (value) => Number.isSafeInteger(value) && value >= 0,
+        `${name} harus berupa bilangan bulat >= 0.`,
+      )
+      .optional(),
+  );
+
+const clientIpEnvSchema = z.object({
+  // Header IP tepercaya dari hosting; kosongkan untuk memakai x-forwarded-for.
+  CLIENT_IP_HEADER: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).optional(),
+  ),
+  // Jumlah proxy tepercaya di depan aplikasi; default 1.
+  TRUSTED_PROXY_COUNT: optionalNonNegativeInteger("TRUSTED_PROXY_COUNT"),
+});
+
+export type ClientIpEnv = z.infer<typeof clientIpEnvSchema>;
+
 export type EnvSource = Record<string, string | undefined>;
 
 /**
@@ -57,6 +84,30 @@ export function parseDatabaseEnv(source: EnvSource = process.env): DatabaseEnv {
   }
 
   return parsed.data;
+}
+
+/**
+ * Memvalidasi pengaturan header IP. Nilai header tidak pernah dimasukkan ke
+ * pesan error agar tidak bocor ke log.
+ */
+export function parseClientIpEnv(
+  source: EnvSource = process.env,
+): ClientIpEnv {
+  const parsed = clientIpEnvSchema.safeParse(source);
+
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "env"}: ${issue.message}`)
+      .join(" ");
+
+    throw new Error(`Konfigurasi header IP tidak valid. ${details}`);
+  }
+
+  return parsed.data;
+}
+
+export function getClientIpEnv(): ClientIpEnv {
+  return parseClientIpEnv();
 }
 
 let cachedEnv: DatabaseEnv | undefined;
@@ -78,6 +129,14 @@ export function getDatabasePoolMax(): number | undefined {
   return getDatabaseEnv().DATABASE_POOL_MAX;
 }
 
+export function getClientIpHeader(): string | undefined {
+  return getClientIpEnv().CLIENT_IP_HEADER;
+}
+
+export function getTrustedProxyCount(): number {
+  return getClientIpEnv().TRUSTED_PROXY_COUNT ?? 1;
+}
+
 export const env = {
   get DATABASE_URL() {
     return getDatabaseUrl();
@@ -87,5 +146,11 @@ export const env = {
   },
   get DATABASE_POOL_MAX() {
     return getDatabasePoolMax();
+  },
+  get CLIENT_IP_HEADER() {
+    return getClientIpHeader();
+  },
+  get TRUSTED_PROXY_COUNT() {
+    return getTrustedProxyCount();
   },
 };

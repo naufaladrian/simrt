@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -17,8 +18,9 @@ import {
 } from "@/db/client";
 import { SESSION_COOKIE_NAME } from "@/lib/session";
 import { requireTestDatabase } from "@/test/db";
-import { loginAction } from "./actions";
+import { loginAction, logoutAction } from "./actions";
 import { hashPassword } from "./password";
+import { hashRateLimitKey } from "./rate-limit";
 import {
   auditLogs,
   organizations,
@@ -27,16 +29,24 @@ import {
   sessions,
   users,
 } from "./schema";
+import { normalizeUsername } from "./validators";
 
 const mocks = vi.hoisted(() => {
   const jar = new Map<string, string>();
-  const state = { ip: "198.51.100.1" };
+  const state: { ip: string | null; failCookies: boolean } = {
+    ip: "198.51.100.10",
+    failCookies: false,
+  };
 
   return {
     jar,
     state,
     cookies: async () => ({
       get(name: string) {
+        if (state.failCookies) {
+          throw new Error("cookie rusak");
+        }
+
         const value = jar.get(name);
         return value === undefined ? undefined : { name, value };
       },
@@ -47,8 +57,16 @@ const mocks = vi.hoisted(() => {
         jar.delete(name);
       },
     }),
-    headers: async () =>
-      new Headers({ "x-forwarded-for": `${state.ip}, 203.0.113.1` }),
+    headers: async () => {
+      const headerList = new Headers();
+
+      if (state.ip !== null) {
+        // Entri paling kiri dapat dipalsukan klien; IP tepercaya ada di kanan.
+        headerList.set("x-forwarded-for", `203.0.113.99, ${state.ip}`);
+      }
+
+      return headerList;
+    },
   };
 });
 
@@ -69,22 +87,54 @@ const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 const FAILURE_MESSAGE = "Username atau password salah";
 const BLOCKED_MESSAGE =
   "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.";
+const INTERNAL_MESSAGE = "Terjadi kesalahan. Coba lagi.";
 const PASSWORD = "KataSandi123";
 const WRONG_PASSWORD = "SalahSekali123";
 
 describeWithDatabase("loginAction", () => {
-  const suffix = randomUUID();
+  const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
   const username = `uji-login-${suffix}`;
-  const disabledUsername = `uji-login-nonaktif-${suffix}`;
+  const disabledUsername = `uji-off-${suffix}`;
   let connection: DatabaseConnection;
   let db: Database;
   let orgId: string;
   let roleId: string;
   let userId: string;
   let disabledUserId: string;
-  let ipCounter = 1;
+  let ipCounter = 10;
+  const trackedRateLimitKeys = new Set<string>();
 
-  const nextIp = () => `198.51.100.${ipCounter++}-${suffix}`;
+  const nextIp = () => `198.51.100.${ipCounter++}`;
+
+  const currentIp = (): string => {
+    if (mocks.state.ip === null) {
+      throw new Error("IP uji tidak tersedia.");
+    }
+
+    return mocks.state.ip;
+  };
+
+  const trackRateLimitKeys = (rawUsername: unknown, ip: string | null) => {
+    const normalized = normalizeUsername(rawUsername) ?? "invalid";
+    const address = ip ?? "noip";
+
+    for (const key of [
+      `login:pair:${normalized}:${address}`,
+      `login:ip:${address}`,
+      `login:account:${normalized}`,
+    ]) {
+      trackedRateLimitKeys.add(hashRateLimitKey(key));
+    }
+  };
+
+  const attemptLogin = async (
+    input: { username: string; password: string },
+    ip: string | null = mocks.state.ip,
+  ) => {
+    mocks.state.ip = ip;
+    trackRateLimitKeys(input.username, ip);
+    return loginAction(input);
+  };
 
   beforeAll(async () => {
     connection = createDatabase(testDatabaseUrl as string);
@@ -137,6 +187,7 @@ describeWithDatabase("loginAction", () => {
 
   beforeEach(async () => {
     mocks.jar.clear();
+    mocks.state.failCookies = false;
     mocks.state.ip = nextIp();
 
     await db.delete(auditLogs).where(eq(auditLogs.orgId, orgId));
@@ -153,8 +204,16 @@ describeWithDatabase("loginAction", () => {
       .where(eq(users.id, disabledUserId));
   });
 
+  afterEach(async () => {
+    if (trackedRateLimitKeys.size > 0) {
+      await db
+        .delete(rateLimits)
+        .where(inArray(rateLimits.key, [...trackedRateLimitKeys]));
+      trackedRateLimitKeys.clear();
+    }
+  });
+
   afterAll(async () => {
-    await db.delete(rateLimits).where(like(rateLimits.key, "login:%"));
     await db.delete(auditLogs).where(eq(auditLogs.orgId, orgId));
     await db
       .delete(sessions)
@@ -169,7 +228,8 @@ describeWithDatabase("loginAction", () => {
   });
 
   it("berhasil masuk, menormalkan username, dan mencatat audit", async () => {
-    const result = await loginAction({
+    const address = currentIp();
+    const result = await attemptLogin({
       username: `  ${username.toUpperCase()}  `,
       password: PASSWORD,
     });
@@ -187,22 +247,43 @@ describeWithDatabase("loginAction", () => {
     expect(user.lastLoginAt).not.toBeNull();
 
     const logs = await db
-      .select({ action: auditLogs.action })
+      .select({ action: auditLogs.action, metadata: auditLogs.metadata })
       .from(auditLogs)
       .where(eq(auditLogs.orgId, orgId));
-    expect(logs.map((log) => log.action)).toContain("auth.login.success");
+    const successLog = logs.find((log) => log.action === "auth.login.success");
+    expect(successLog?.metadata).toEqual({});
+
+    // Hanya penghitung pasangan username+IP yang direset.
+    const remainingKeys = await db
+      .select({ key: rateLimits.key })
+      .from(rateLimits)
+      .where(
+        inArray(rateLimits.key, [
+          hashRateLimitKey(`login:pair:${username}:${address}`),
+          hashRateLimitKey(`login:ip:${address}`),
+          hashRateLimitKey(`login:account:${username}`),
+        ]),
+      );
+
+    expect(remainingKeys.map((row) => row.key).sort()).toEqual(
+      [
+        hashRateLimitKey(`login:ip:${address}`),
+        hashRateLimitKey(`login:account:${username}`),
+      ].sort(),
+    );
   });
 
   it("memberi pesan identik untuk tiga jenis kegagalan", async () => {
-    const unknown = await loginAction({
+    const address = currentIp();
+    const unknown = await attemptLogin({
       username: `tidak-ada-${suffix}`,
       password: PASSWORD,
     });
-    const wrongPassword = await loginAction({
+    const wrongPassword = await attemptLogin({
       username,
       password: WRONG_PASSWORD,
     });
-    const disabled = await loginAction({
+    const disabled = await attemptLogin({
       username: disabledUsername,
       password: PASSWORD,
     });
@@ -213,38 +294,71 @@ describeWithDatabase("loginAction", () => {
 
     // Username yang tidak dikenal tidak menulis audit karena org_id tidak ada.
     const logs = await db
-      .select({ action: auditLogs.action })
+      .select({ action: auditLogs.action, metadata: auditLogs.metadata })
       .from(auditLogs)
       .where(eq(auditLogs.orgId, orgId));
-    expect(logs.filter((log) => log.action === "auth.login.failed")).toHaveLength(
-      2,
-    );
+    const failedLogs = logs.filter((log) => log.action === "auth.login.failed");
+
+    expect(failedLogs).toHaveLength(2);
+    expect(
+      failedLogs.every((log) => Object.keys(log.metadata ?? {}).length === 0),
+    ).toBe(true);
+
+    const serialized = JSON.stringify(failedLogs);
+    expect(serialized).not.toContain(username);
+    expect(serialized).not.toContain(disabledUsername);
+    expect(serialized).not.toContain(address);
+  });
+
+  it("memberi pesan umum untuk username yang tidak valid", async () => {
+    const invalidUsernames = [
+      "",
+      "   ",
+      "ada spasi",
+      "email@contoh.id",
+      "a".repeat(31),
+      "ñama",
+    ];
+
+    for (const invalidUsername of invalidUsernames) {
+      const result = await attemptLogin(
+        { username: invalidUsername, password: PASSWORD },
+        nextIp(),
+      );
+      expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
+    }
+
+    const failedLogs = await db
+      .select({ action: auditLogs.action })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.orgId, orgId), eq(auditLogs.action, "auth.login.failed")));
+    expect(failedLogs).toHaveLength(0);
   });
 
   it("memblokir setelah 5 kegagalan kombinasi username dan IP", async () => {
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const result = await loginAction({
+      const result = await attemptLogin({
         username,
         password: WRONG_PASSWORD,
       });
       expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
     }
 
-    const blocked = await loginAction({ username, password: PASSWORD });
+    const blocked = await attemptLogin({ username, password: PASSWORD });
 
     expect(blocked).toEqual({ ok: false, error: BLOCKED_MESSAGE });
   });
 
   it("memblokir setelah 20 kegagalan dari satu IP", async () => {
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      const result = await loginAction({
+      const result = await attemptLogin({
         username: `tidak-ada-${attempt}-${suffix}`,
         password: WRONG_PASSWORD,
       });
       expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
     }
 
-    const blocked = await loginAction({
+    const blocked = await attemptLogin({
       username: `tidak-ada-lain-${suffix}`,
       password: WRONG_PASSWORD,
     });
@@ -252,21 +366,115 @@ describeWithDatabase("loginAction", () => {
     expect(blocked).toEqual({ ok: false, error: BLOCKED_MESSAGE });
   });
 
-  it("mereset penghitung kegagalan kombinasi setelah berhasil masuk", async () => {
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      await loginAction({ username, password: WRONG_PASSWORD });
+  it("memblokir setelah 30 percobaan untuk satu username dari banyak IP", async () => {
+    const targetUsername = `batas-akun-${suffix}`;
+
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const result = await attemptLogin(
+        { username: targetUsername, password: WRONG_PASSWORD },
+        nextIp(),
+      );
+      expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
     }
 
-    const success = await loginAction({ username, password: PASSWORD });
+    const blocked = await attemptLogin(
+      { username: targetUsername, password: PASSWORD },
+      nextIp(),
+    );
+
+    expect(blocked).toEqual({ ok: false, error: BLOCKED_MESSAGE });
+  });
+
+  it("membatasi percobaan ketika IP klien tidak dapat dipercaya", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const result = await attemptLogin(
+        {
+          username: `tanpa-ip-${attempt}-${suffix}`,
+          password: WRONG_PASSWORD,
+        },
+        null,
+      );
+      expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
+    }
+
+    const blocked = await attemptLogin(
+      { username: `tanpa-ip-lain-${suffix}`, password: WRONG_PASSWORD },
+      null,
+    );
+
+    expect(blocked).toEqual({ ok: false, error: BLOCKED_MESSAGE });
+  });
+
+  it("mereset penghitung kegagalan kombinasi setelah berhasil masuk", async () => {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await attemptLogin({ username, password: WRONG_PASSWORD });
+    }
+
+    const success = await attemptLogin({ username, password: PASSWORD });
     expect(success.ok).toBe(true);
 
     // Bila penghitung tidak direset, kegagalan berikutnya langsung memblokir.
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const result = await loginAction({
+      const result = await attemptLogin({
         username,
         password: WRONG_PASSWORD,
       });
       expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
+    }
+  });
+
+  it("menyembunyikan error internal tanpa membocorkan input", async () => {
+    const secretUsername = `rahasia-${suffix}`;
+    const secretPassword = "KataSandiRahasia123";
+    const originalTrustedProxyCount = process.env.TRUSTED_PROXY_COUNT;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    process.env.TRUSTED_PROXY_COUNT = "-1";
+
+    try {
+      const result = await attemptLogin({
+        username: secretUsername,
+        password: secretPassword,
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        error: INTERNAL_MESSAGE,
+        code: "INTERNAL",
+      });
+
+      const logged = errorSpy.mock.calls.flat().join(" ");
+      expect(logged).not.toContain(secretUsername);
+      expect(logged).not.toContain(secretPassword);
+      expect(logged).not.toContain("198.51.100");
+    } finally {
+      if (originalTrustedProxyCount === undefined) {
+        delete process.env.TRUSTED_PROXY_COUNT;
+      } else {
+        process.env.TRUSTED_PROXY_COUNT = originalTrustedProxyCount;
+      }
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("logoutAction menyembunyikan error internal", async () => {
+    mocks.state.failCookies = true;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const result = await logoutAction();
+
+      expect(result).toEqual({
+        ok: false,
+        error: INTERNAL_MESSAGE,
+        code: "INTERNAL",
+      });
+
+      const logged = errorSpy.mock.calls.flat().join(" ");
+      expect(logged).not.toContain("cookie rusak");
+    } finally {
+      mocks.state.failCookies = false;
+      errorSpy.mockRestore();
     }
   });
 });

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomInt } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
@@ -23,6 +24,18 @@ const optionalText = (max: number, message: string) =>
     .max(max, message)
     .optional()
     .transform((value) => (value === "" ? undefined : value));
+
+const MAX_SLUG_ATTEMPTS = 10;
+const SLUG_CONFLICT_MESSAGE =
+  "Alamat halaman untuk RT ini sudah dipakai. Coba nama lain.";
+const SLUG_SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+function randomSlugSuffix(): string {
+  return Array.from(
+    { length: 4 },
+    () => SLUG_SUFFIX_ALPHABET[randomInt(SLUG_SUFFIX_ALPHABET.length)],
+  ).join("");
+}
 
 export const registerOrganizationSchema = z.object({
   orgName: z
@@ -120,8 +133,14 @@ export async function registerOrganization(
   const passwordHash = await hashPassword(data.admin.password);
   const db = getDb();
 
-  // Percobaan kedua hanya untuk bentrok slug akibat dua pendaftaran bersamaan.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  // Ulangi bentrok slug akibat dua pendaftaran bersamaan. Setelah bentrokan
+  // pertama, tambahkan akhiran acak agar peluang bentrok berikutnya kecil.
+  for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
+    const orgNameForSlug =
+      attempt === 0
+        ? data.orgName
+        : `${data.orgName} ${randomSlugSuffix()}`;
+
     try {
       const created = await db.transaction(async (tx) => {
         const [existingUser] = await tx
@@ -136,7 +155,7 @@ export async function registerOrganization(
 
         const slug = await generateUniqueSlug(
           tx,
-          data.orgName,
+          orgNameForSlug,
           data.rt,
           data.rw,
         );
@@ -242,11 +261,15 @@ export async function registerOrganization(
       }
 
       if (error instanceof SlugGenerationError) {
-        return {
-          ok: false,
-          error: error.message,
-          code: "SLUG_CONFLICT",
-        };
+        if (attempt === MAX_SLUG_ATTEMPTS - 1) {
+          return {
+            ok: false,
+            error: error.message,
+            code: "SLUG_CONFLICT",
+          };
+        }
+
+        continue;
       }
 
       if (isUniqueViolation(error)) {
@@ -265,20 +288,24 @@ export async function registerOrganization(
           };
         }
 
-        if (attempt === 0) {
-          continue;
+        if (attempt === MAX_SLUG_ATTEMPTS - 1) {
+          return {
+            ok: false,
+            error: SLUG_CONFLICT_MESSAGE,
+            code: "SLUG_CONFLICT",
+          };
         }
 
-        return {
-          ok: false,
-          error: "Alamat halaman untuk RT ini sudah dipakai. Coba nama lain.",
-          code: "SLUG_CONFLICT",
-        };
+        continue;
       }
+
+      const code = databaseErrorCode(error);
+      const errorName =
+        error instanceof Error ? error.name : "UnknownError";
 
       console.error(
         "registerOrganization gagal:",
-        error instanceof Error ? error.name : "UnknownError",
+        code ? `${errorName} (${code})` : errorName,
       );
 
       return {
@@ -291,7 +318,7 @@ export async function registerOrganization(
 
   return {
     ok: false,
-    error: "Pendaftaran gagal. Coba lagi.",
-    code: "INTERNAL",
+    error: SLUG_CONFLICT_MESSAGE,
+    code: "SLUG_CONFLICT",
   };
 }

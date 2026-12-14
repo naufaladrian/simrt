@@ -5,21 +5,24 @@ import { headers } from "next/headers";
 import type { ZodError } from "zod";
 import { getDb } from "@/db";
 import { auditLogs, users } from "@/db/schema";
+import { getClientIp } from "@/lib/client-ip";
 import type { ActionResult } from "@/lib/errors";
 import { createSession, destroySession, getSession } from "@/lib/session";
 import { hashPassword, verifyPassword } from "./password";
-import { checkRateLimit, recordFailure, resetRateLimit } from "./rate-limit";
+import { consumeAttempt, resetRateLimit } from "./rate-limit";
 import {
   registerOrganization,
   registerOrganizationSchema,
 } from "./register";
-import { loginSchema } from "./validators";
+import { loginSchema, normalizeUsername } from "./validators";
 
 const LOGIN_FAILURE_MESSAGE = "Username atau password salah";
 const TOO_MANY_ATTEMPTS_MESSAGE =
   "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.";
+const INTERNAL_ERROR_MESSAGE = "Terjadi kesalahan. Coba lagi.";
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
+const SIXTY_MINUTES = 60 * 60 * 1000;
 const PAIR_LIMIT = {
   max: 5,
   windowMs: FIFTEEN_MINUTES,
@@ -30,11 +33,21 @@ const IP_LIMIT = {
   windowMs: FIFTEEN_MINUTES,
   blockMs: FIFTEEN_MINUTES,
 };
+const NOIP_LIMIT = {
+  max: 5,
+  windowMs: FIFTEEN_MINUTES,
+  blockMs: FIFTEEN_MINUTES,
+};
+const ACCOUNT_LIMIT = {
+  max: 30,
+  windowMs: SIXTY_MINUTES,
+  blockMs: FIFTEEN_MINUTES,
+};
 
 const REGISTER_LIMIT = {
   max: 5,
-  windowMs: 60 * 60 * 1000,
-  blockMs: 60 * 60 * 1000,
+  windowMs: SIXTY_MINUTES,
+  blockMs: SIXTY_MINUTES,
 };
 
 const REGISTER_BLOCKED_MESSAGE =
@@ -46,128 +59,173 @@ const dummyPasswordHash = hashPassword("simrt-timing-equalizer");
 
 export type LoginResult =
   | { ok: true; data: { mustChangePassword: boolean } }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: "INTERNAL" };
 
-function pairKey(username: string, ip: string): string {
-  return `login:pair:${username}:${ip}`;
+function pairKey(username: string, address: string): string {
+  return `login:pair:${username}:${address}`;
 }
 
-function ipKey(ip: string): string {
-  return `login:ip:${ip}`;
+function ipKey(address: string): string {
+  return `login:ip:${address}`;
 }
 
-async function getClientIp(): Promise<string> {
-  const headerList = await headers();
-  const forwardedFor = headerList.get("x-forwarded-for");
-  const first = forwardedFor?.split(",")[0]?.trim();
+function accountKey(username: string): string {
+  return `login:account:${username}`;
+}
 
-  return first || "unknown";
+function registerIpKey(address: string): string {
+  return `register:ip:${address}`;
+}
+
+async function getRequestIp(): Promise<string | null> {
+  return getClientIp(await headers());
+}
+
+function logActionError(action: string, error: unknown): void {
+  const name = error instanceof Error ? error.name : "UnknownError";
+  const rawCode =
+    typeof error === "object" && error !== null
+      ? (error as { code?: unknown }).code
+      : undefined;
+  const suffix =
+    typeof rawCode === "string" && rawCode.length > 0 ? ` (${rawCode})` : "";
+
+  console.error(`${action} gagal:`, `${name}${suffix}`);
 }
 
 export async function loginAction(input: {
   username: string;
   password: string;
 }): Promise<LoginResult> {
-  const parsed = loginSchema.safeParse(input);
+  try {
+    const keyUsername =
+      normalizeUsername(
+        (input as { username?: unknown } | null)?.username,
+      ) ?? "invalid";
+    const ip = await getRequestIp();
+    const address = ip ?? "noip";
+    const combinedKey = pairKey(keyUsername, address);
+    const addressKey = ipKey(address);
+    const usernameKey = accountKey(keyUsername);
 
-  if (!parsed.success) {
-    return { ok: false, error: LOGIN_FAILURE_MESSAGE };
-  }
+    // Konsumsi kuota sebelum verifikasi password agar percobaan paralel tidak
+    // bisa lolos lebih dari batas.
+    const [combined, addressStatus, account] = await Promise.all([
+      consumeAttempt(combinedKey, PAIR_LIMIT),
+      consumeAttempt(addressKey, ip ? IP_LIMIT : NOIP_LIMIT),
+      consumeAttempt(usernameKey, ACCOUNT_LIMIT),
+    ]);
 
-  const { username, password } = parsed.data;
-  const ip = await getClientIp();
-  const combinedKey = pairKey(username, ip);
-  const addressKey = ipKey(ip);
+    if (!combined.allowed || !addressStatus.allowed || !account.allowed) {
+      return { ok: false, error: TOO_MANY_ATTEMPTS_MESSAGE };
+    }
 
-  const [combined, address] = await Promise.all([
-    checkRateLimit(combinedKey, PAIR_LIMIT),
-    checkRateLimit(addressKey, IP_LIMIT),
-  ]);
+    const parsed = loginSchema.safeParse(input);
 
-  if (combined.blocked || address.blocked) {
-    return { ok: false, error: TOO_MANY_ATTEMPTS_MESSAGE };
-  }
+    if (!parsed.success) {
+      return { ok: false, error: LOGIN_FAILURE_MESSAGE };
+    }
 
-  const db = getDb();
-  const [user] = await db
-    .select({
-      id: users.id,
-      orgId: users.orgId,
-      passwordHash: users.passwordHash,
-      status: users.status,
-      mustChangePassword: users.mustChangePassword,
-    })
-    .from(users)
-    .where(eq(users.username, username))
-    .limit(1);
+    const { username, password } = parsed.data;
+    const db = getDb();
+    const [user] = await db
+      .select({
+        id: users.id,
+        orgId: users.orgId,
+        passwordHash: users.passwordHash,
+        status: users.status,
+        mustChangePassword: users.mustChangePassword,
+      })
+      .from(users)
+      .where(eq(users.username, username))
+      .limit(1);
 
-  let passwordMatches = false;
+    let passwordMatches = false;
 
-  if (user) {
-    passwordMatches = await verifyPassword(user.passwordHash, password);
-  } else {
-    // Tetap verifikasi terhadap hash dummy agar waktu respons tidak membocorkan
-    // apakah username terdaftar.
-    await verifyPassword(await dummyPasswordHash, password);
-  }
-
-  if (!user || !passwordMatches || user.status !== "active") {
-    await recordFailure(combinedKey, PAIR_LIMIT);
-    await recordFailure(addressKey, IP_LIMIT);
-
-    // audit_logs mewajibkan org_id, jadi hanya dicatat bila pengguna ditemukan.
     if (user) {
-      await db.insert(auditLogs).values({
-        orgId: user.orgId,
-        userId: user.id,
-        action: "auth.login.failed",
+      passwordMatches = await verifyPassword(user.passwordHash, password);
+    } else {
+      // Tetap verifikasi terhadap hash dummy agar waktu respons tidak membocorkan
+      // apakah username terdaftar.
+      await verifyPassword(await dummyPasswordHash, password);
+    }
+
+    if (!user || !passwordMatches || user.status !== "active") {
+      // audit_logs mewajibkan org_id, jadi hanya dicatat bila pengguna ditemukan.
+      if (user) {
+        await db.insert(auditLogs).values({
+          orgId: user.orgId,
+          userId: user.id,
+          action: "auth.login.failed",
+          module: "auth",
+          entityType: "user",
+          entityId: user.id,
+          metadata: {},
+        });
+      }
+
+      return { ok: false, error: LOGIN_FAILURE_MESSAGE };
+    }
+
+    // Hanya pasangan username+IP yang direset; pembatas IP dan username tetap.
+    await resetRateLimit(combinedKey);
+    await createSession(user.id);
+    await db
+      .update(users)
+      .set({ lastLoginAt: new Date() })
+      .where(eq(users.id, user.id));
+    await db.insert(auditLogs).values({
+      orgId: user.orgId,
+      userId: user.id,
+      action: "auth.login.success",
+      module: "auth",
+      entityType: "user",
+      entityId: user.id,
+      metadata: {},
+    });
+
+    return { ok: true, data: { mustChangePassword: user.mustChangePassword } };
+  } catch (error) {
+    logActionError("loginAction", error);
+    return {
+      ok: false,
+      error: INTERNAL_ERROR_MESSAGE,
+      code: "INTERNAL",
+    };
+  }
+}
+
+export type LogoutResult =
+  | { ok: true }
+  | { ok: false; error: string; code: "INTERNAL" };
+
+export async function logoutAction(): Promise<LogoutResult> {
+  try {
+    const session = await getSession();
+
+    await destroySession();
+
+    if (session) {
+      await getDb().insert(auditLogs).values({
+        orgId: session.user.orgId,
+        userId: session.user.id,
+        action: "auth.logout",
         module: "auth",
         entityType: "user",
-        entityId: user.id,
-        metadata: { ip, username },
+        entityId: session.user.id,
+        metadata: {},
       });
     }
 
-    return { ok: false, error: LOGIN_FAILURE_MESSAGE };
+    return { ok: true };
+  } catch (error) {
+    logActionError("logoutAction", error);
+    return {
+      ok: false,
+      error: INTERNAL_ERROR_MESSAGE,
+      code: "INTERNAL",
+    };
   }
-
-  await resetRateLimit(combinedKey);
-  await createSession(user.id);
-  await db
-    .update(users)
-    .set({ lastLoginAt: new Date() })
-    .where(eq(users.id, user.id));
-  await db.insert(auditLogs).values({
-    orgId: user.orgId,
-    userId: user.id,
-    action: "auth.login.success",
-    module: "auth",
-    entityType: "user",
-    entityId: user.id,
-    metadata: { ip },
-  });
-
-  return { ok: true, data: { mustChangePassword: user.mustChangePassword } };
-}
-
-export async function logoutAction(): Promise<{ ok: true }> {
-  const session = await getSession();
-
-  await destroySession();
-
-  if (session) {
-    await getDb().insert(auditLogs).values({
-      orgId: session.user.orgId,
-      userId: session.user.id,
-      action: "auth.logout",
-      module: "auth",
-      entityType: "user",
-      entityId: session.user.id,
-      metadata: {},
-    });
-  }
-
-  return { ok: true };
 }
 
 function toFieldErrors(error: ZodError): Record<string, string[]> {
@@ -192,38 +250,45 @@ export type RegisterActionResult = ActionResult<{ slug: string }>;
 export async function registerOrganizationAction(
   input: unknown,
 ): Promise<RegisterActionResult> {
-  const ip = await getClientIp();
-  const key = `register:ip:${ip}`;
-  const status = await checkRateLimit(key, REGISTER_LIMIT);
+  try {
+    const ip = await getRequestIp();
+    const key = registerIpKey(ip ?? "noip");
+    const status = await consumeAttempt(key, REGISTER_LIMIT);
 
-  if (status.blocked) {
+    if (!status.allowed) {
+      return {
+        ok: false,
+        error: REGISTER_BLOCKED_MESSAGE,
+        code: "RATE_LIMITED",
+      };
+    }
+
+    const parsed = registerOrganizationSchema.safeParse(input);
+
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: "Data pendaftaran tidak valid.",
+        code: "VALIDATION",
+        fieldErrors: toFieldErrors(parsed.error),
+      };
+    }
+
+    const result = await registerOrganization(parsed.data);
+
+    if (!result.ok) {
+      return { ok: false, error: result.error, code: result.code };
+    }
+
+    await createSession(result.data.adminUserId);
+
+    return { ok: true, data: { slug: result.data.slug } };
+  } catch (error) {
+    logActionError("registerOrganizationAction", error);
     return {
       ok: false,
-      error: REGISTER_BLOCKED_MESSAGE,
-      code: "RATE_LIMITED",
+      error: INTERNAL_ERROR_MESSAGE,
+      code: "INTERNAL",
     };
   }
-
-  await recordFailure(key, REGISTER_LIMIT);
-
-  const parsed = registerOrganizationSchema.safeParse(input);
-
-  if (!parsed.success) {
-    return {
-      ok: false,
-      error: "Data pendaftaran tidak valid.",
-      code: "VALIDATION",
-      fieldErrors: toFieldErrors(parsed.error),
-    };
-  }
-
-  const result = await registerOrganization(parsed.data);
-
-  if (!result.ok) {
-    return { ok: false, error: result.error, code: result.code };
-  }
-
-  await createSession(result.data.adminUserId);
-
-  return { ok: true, data: { slug: result.data.slug } };
 }
