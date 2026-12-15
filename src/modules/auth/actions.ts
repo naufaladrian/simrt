@@ -7,7 +7,12 @@ import { getDb } from "@/db";
 import { auditLogs, users } from "@/db/schema";
 import { getClientIp } from "@/lib/client-ip";
 import type { ActionResult } from "@/lib/errors";
-import { createSession, destroySession, getSession } from "@/lib/session";
+import {
+  createSession,
+  destroySession,
+  getSession,
+  setSessionCookie,
+} from "@/lib/session";
 import { hashPassword, verifyPassword } from "./password";
 import { consumeAttempt, resetRateLimit } from "./rate-limit";
 import {
@@ -241,7 +246,10 @@ function toFieldErrors(error: ZodError): Record<string, string[]> {
   return fieldErrors;
 }
 
-export type RegisterActionResult = ActionResult<{ slug: string }>;
+export type RegisterActionResult = ActionResult<{
+  slug: string;
+  sessionStarted: boolean;
+}>;
 
 /**
  * Pendaftaran RT bersifat publik. Rate limit dijalankan lebih dulu, lalu
@@ -280,9 +288,23 @@ export async function registerOrganizationAction(
       return { ok: false, error: result.error, code: result.code };
     }
 
-    await createSession(result.data.adminUserId);
+    try {
+      await setSessionCookie(
+        result.data.sessionToken,
+        result.data.sessionExpiresAt,
+      );
+    } catch (error) {
+      logActionError("registerOrganizationAction.setSessionCookie", error);
+      return {
+        ok: true,
+        data: { slug: result.data.slug, sessionStarted: false },
+      };
+    }
 
-    return { ok: true, data: { slug: result.data.slug } };
+    return {
+      ok: true,
+      data: { slug: result.data.slug, sessionStarted: true },
+    };
   } catch (error) {
     logActionError("registerOrganizationAction", error);
     return {

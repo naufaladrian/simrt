@@ -4,13 +4,19 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getDb } from "@/db";
+import { getDb, type Database, type DbTransaction } from "@/db";
 import { sessions, users } from "@/db/schema";
 
-export const SESSION_COOKIE_NAME = "simrt_session";
+type DbExecutor = Database | DbTransaction;
+
+export const SESSION_COOKIE_NAME =
+  process.env.NODE_ENV === "production"
+    ? "__Host-simrt_session"
+    : "simrt_session";
 
 const SESSION_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
 const RENEW_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
+const ABSOLUTE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const TOKEN_BYTES = 32;
 
 export type SessionUser = {
@@ -41,6 +47,38 @@ function cookieOptions(expires: Date) {
   };
 }
 
+export type InsertedSession = {
+  token: string;
+  expiresAt: Date;
+};
+
+export async function insertSession(
+  tx: DbExecutor,
+  userId: string,
+  orgId: string,
+): Promise<InsertedSession> {
+  // Yang disimpan di database hanya digest SHA-256; token mentah ada di cookie.
+  const token = randomBytes(TOKEN_BYTES).toString("base64url");
+  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+
+  await tx.insert(sessions).values({
+    id: hashToken(token),
+    userId,
+    orgId,
+    expiresAt,
+  });
+
+  return { token, expiresAt };
+}
+
+export async function setSessionCookie(
+  token: string,
+  expiresAt: Date,
+): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, token, cookieOptions(expiresAt));
+}
+
 export async function createSession(userId: string): Promise<void> {
   const db = getDb();
   const [user] = await db
@@ -53,19 +91,8 @@ export async function createSession(userId: string): Promise<void> {
     throw new Error("Pengguna tidak ditemukan.");
   }
 
-  // Yang disimpan di database hanya digest SHA-256; token mentah ada di cookie.
-  const token = randomBytes(TOKEN_BYTES).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
-
-  await db.insert(sessions).values({
-    id: hashToken(token),
-    userId,
-    orgId: user.orgId,
-    expiresAt,
-  });
-
-  const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, token, cookieOptions(expiresAt));
+  const session = await insertSession(db, userId, user.orgId);
+  await setSessionCookie(session.token, session.expiresAt);
 }
 
 export async function getSession(): Promise<Session | null> {
@@ -82,6 +109,7 @@ export async function getSession(): Promise<Session | null> {
     .select({
       sessionId: sessions.id,
       expiresAt: sessions.expiresAt,
+      sessionCreatedAt: sessions.createdAt,
       id: users.id,
       orgId: users.orgId,
       roleId: users.roleId,
@@ -89,6 +117,7 @@ export async function getSession(): Promise<Session | null> {
       name: users.name,
       mustChangePassword: users.mustChangePassword,
       status: users.status,
+      passwordChangedAt: users.passwordChangedAt,
     })
     .from(sessions)
     .innerJoin(
@@ -103,8 +132,14 @@ export async function getSession(): Promise<Session | null> {
   }
 
   const now = Date.now();
+  const absoluteExpiresAt = row.sessionCreatedAt.getTime() + ABSOLUTE_MAX_AGE_MS;
 
-  if (row.expiresAt.getTime() <= now) {
+  if (
+    row.expiresAt.getTime() <= now ||
+    now >= absoluteExpiresAt ||
+    (row.passwordChangedAt &&
+      row.sessionCreatedAt.getTime() < row.passwordChangedAt.getTime())
+  ) {
     await db.delete(sessions).where(eq(sessions.id, sessionId));
     return null;
   }
@@ -113,19 +148,27 @@ export async function getSession(): Promise<Session | null> {
     return null;
   }
 
-  // Sesi bergulir: perpanjang saat sisa waktunya kurang dari 7 hari.
+  // Sesi bergulir: perpanjang saat sisa waktunya kurang dari 7 hari, tetapi
+  // tidak boleh melewati batas umur absolut sejak sesi dibuat.
   if (row.expiresAt.getTime() - now < RENEW_THRESHOLD_MS) {
-    const expiresAt = new Date(now + SESSION_DURATION_MS);
-    await db
-      .update(sessions)
-      .set({ expiresAt })
-      .where(eq(sessions.id, sessionId));
+    const nextExpiresAt = Math.min(
+      now + SESSION_DURATION_MS,
+      absoluteExpiresAt,
+    );
 
-    try {
-      cookieStore.set(SESSION_COOKIE_NAME, token, cookieOptions(expiresAt));
-    } catch {
-      // getSession juga dipanggil saat render Server Component, ketika cookie
-      // belum boleh diubah. Masa berlaku di database tetap diperpanjang.
+    if (nextExpiresAt > row.expiresAt.getTime()) {
+      const expiresAt = new Date(nextExpiresAt);
+      await db
+        .update(sessions)
+        .set({ expiresAt })
+        .where(eq(sessions.id, sessionId));
+
+      try {
+        cookieStore.set(SESSION_COOKIE_NAME, token, cookieOptions(expiresAt));
+      } catch {
+        // getSession juga dipanggil saat render Server Component, ketika cookie
+        // belum boleh diubah. Masa berlaku di database tetap diperpanjang.
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { cache } from "react";
 
 export const permissionModules = [
@@ -56,8 +56,12 @@ export function can(
 /**
  * Membaca izin sebuah peran dari database. Impor database dilakukan saat
  * fungsi dipanggil agar modul ini tetap aman diimpor oleh skema Drizzle.
+ * Peran yang tidak ditemukan atau diarsipkan menghasilkan izin kosong.
  */
-export async function loadPermissions(roleId: string): Promise<Permissions> {
+export async function loadPermissions(
+  orgId: string,
+  roleId: string,
+): Promise<Permissions> {
   const { getDb } = await import("@/db");
   const { rolePermissions, roles } = await import("@/db/schema");
 
@@ -68,8 +72,24 @@ export async function loadPermissions(roleId: string): Promise<Permissions> {
       action: rolePermissions.action,
     })
     .from(roles)
-    .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
-    .where(eq(roles.id, roleId));
+    .leftJoin(
+      rolePermissions,
+      and(
+        eq(rolePermissions.roleId, roles.id),
+        eq(rolePermissions.orgId, roles.orgId),
+      ),
+    )
+    .where(
+      and(
+        eq(roles.id, roleId),
+        eq(roles.orgId, orgId),
+        isNull(roles.archivedAt),
+      ),
+    );
+
+  if (rows.length === 0) {
+    return { isDefaultAdmin: false, modules: {} };
+  }
 
   const permissions: Permissions = {
     isDefaultAdmin: rows[0]?.isDefaultAdmin ?? false,
@@ -103,6 +123,6 @@ export const getSessionPermissions = cache(
       return null;
     }
 
-    return loadPermissions(session.user.roleId);
+    return loadPermissions(session.user.orgId, session.user.roleId);
   },
 );

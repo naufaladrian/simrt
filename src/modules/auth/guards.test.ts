@@ -7,9 +7,9 @@ import {
   type DatabaseConnection,
 } from "@/db/client";
 import { requireTestDatabase } from "@/test/db";
-import { assertNotLastSuperAdmin } from "./guards";
+import { assertNotLastSuperAdmin, revokeUser } from "./guards";
 import { hashPassword } from "./password";
-import { organizations, roles, users } from "./schema";
+import { organizations, roles, sessions, users } from "./schema";
 
 const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -97,6 +97,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
   });
 
   afterAll(async () => {
+    await db.delete(sessions).where(eq(sessions.orgId, orgId));
     await db.delete(users).where(eq(users.orgId, orgId));
     await db.delete(roles).where(eq(roles.orgId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
@@ -138,5 +139,109 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
         assertNotLastSuperAdmin(tx, orgId, firstAdminId),
       ),
     ).resolves.toBeUndefined();
+  });
+
+  it("revokeUser menonaktifkan pengguna dan mencabut semua sesinya", async () => {
+    const suffix2 = randomUUID().replace(/-/g, "").slice(0, 8);
+    const [role] = await db
+      .insert(roles)
+      .values({ orgId, name: `Peran Revoke ${suffix2}` })
+      .returning({ id: roles.id });
+    const [target] = await db
+      .insert(users)
+      .values({
+        orgId,
+        roleId: role.id,
+        username: `revoke-${suffix2}`,
+        name: "Target Revoke",
+        passwordHash: "hash-fiktif",
+        status: "active",
+      })
+      .returning({ id: users.id });
+
+    await db.insert(sessions).values([
+      { id: "a".repeat(64), userId: target.id, orgId, expiresAt: new Date(Date.now() + 60_000) },
+      { id: "b".repeat(64), userId: target.id, orgId, expiresAt: new Date(Date.now() + 60_000) },
+    ]);
+
+    await db.transaction((tx) =>
+      revokeUser(tx, orgId, target.id, { status: "disabled" }),
+    );
+
+    const [userRow] = await db
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, target.id));
+    const remainingSessions = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, target.id));
+
+    expect(userRow.status).toBe("disabled");
+    expect(remainingSessions).toHaveLength(0);
+  });
+
+  it("revokeUser menolak admin terakhir", async () => {
+    await db
+      .update(users)
+      .set({ status: "active" })
+      .where(eq(users.id, firstAdminId));
+    await db
+      .update(users)
+      .set({ status: "disabled" })
+      .where(eq(users.id, secondAdminId));
+
+    await expect(
+      db.transaction((tx) =>
+        revokeUser(tx, orgId, firstAdminId, { status: "disabled" }),
+      ),
+    ).rejects.toMatchObject({ code: "LAST_SUPER_ADMIN" });
+
+    const [stillActive] = await db
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, firstAdminId));
+    expect(stillActive.status).toBe("active");
+
+    await db
+      .update(users)
+      .set({ status: "active" })
+      .where(eq(users.id, secondAdminId));
+  });
+
+  it("dua revokeUser paralel pada dua admin terakhir: tepat satu berhasil", async () => {
+    await db
+      .update(users)
+      .set({ status: "active" })
+      .where(eq(users.id, firstAdminId));
+    await db
+      .update(users)
+      .set({ status: "active" })
+      .where(eq(users.id, secondAdminId));
+
+    const results = await Promise.allSettled([
+      db.transaction((tx) =>
+        revokeUser(tx, orgId, firstAdminId, { status: "disabled" }),
+      ),
+      db.transaction((tx) =>
+        revokeUser(tx, orgId, secondAdminId, { status: "disabled" }),
+      ),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+
+    const rows = await db
+      .select({ id: users.id, status: users.status })
+      .from(users)
+      .where(eq(users.orgId, orgId));
+    const activeAdmins = rows.filter(
+      (r) =>
+        (r.id === firstAdminId || r.id === secondAdminId) &&
+        r.status === "active",
+    );
+    expect(activeAdmins).toHaveLength(1);
   });
 });

@@ -28,15 +28,29 @@ export type SecureActionContext<TInput> = {
   db: DbExecutor;
 };
 
-export type SecureActionConfig<TInput, TData> = {
+type SecureActionBase<TInput> = {
   module: PermissionModule;
   action: PermissionAction;
   schema: ZodType<TInput>;
-  handler: (context: SecureActionContext<TInput>) => Promise<TData>;
-  transaction?: boolean;
-  audit?: AuditOptions<TData>;
   allowMustChangePassword?: boolean;
 };
+
+export type ReadActionConfig<TInput, TData> = SecureActionBase<TInput> & {
+  kind: "read";
+  handler: (context: SecureActionContext<TInput>) => Promise<TData>;
+  audit?: never;
+  transaction?: never;
+};
+
+export type WriteActionConfig<TInput, TData> = SecureActionBase<TInput> & {
+  kind: "write";
+  handler: (context: SecureActionContext<TInput>) => Promise<TData>;
+  audit: AuditOptions<TData>;
+};
+
+export type SecureActionConfig<TInput, TData> =
+  | ReadActionConfig<TInput, TData>
+  | WriteActionConfig<TInput, TData>;
 
 const UNAUTHENTICATED_ERROR = "Sesi berakhir. Silakan masuk kembali.";
 const MUST_CHANGE_PASSWORD_ERROR =
@@ -116,32 +130,36 @@ export function secureAction<TInput, TData>(
       const orgId = session.user.orgId;
       const db = getDb();
 
-      const run = async (executor: DbExecutor): Promise<TData> => {
-        const data = await config.handler({
-          session,
-          orgId,
-          input: parsed.data,
-          db: executor,
-        });
+      const data =
+        config.kind === "write"
+          ? await db.transaction(async (tx) => {
+              const result = await config.handler({
+                session,
+                orgId,
+                input: parsed.data,
+                db: tx,
+              });
 
-        if (config.audit) {
-          await executor.insert(auditLogs).values({
-            orgId,
-            userId: session.user.id,
-            action: config.audit.action,
-            module: config.module,
-            entityType: config.audit.entityType,
-            entityId: config.audit.entityId(data),
-            metadata: config.audit.metadata ? config.audit.metadata(data) : {},
-          });
-        }
+              await tx.insert(auditLogs).values({
+                orgId,
+                userId: session.user.id,
+                action: config.audit.action,
+                module: config.module,
+                entityType: config.audit.entityType,
+                entityId: config.audit.entityId(result),
+                metadata: config.audit.metadata
+                  ? config.audit.metadata(result)
+                  : {},
+              });
 
-        return data;
-      };
-
-      const data = config.transaction
-        ? await db.transaction(run)
-        : await run(db);
+              return result;
+            })
+          : await config.handler({
+              session,
+              orgId,
+              input: parsed.data,
+              db,
+            });
 
       return { ok: true, data };
     } catch (error) {

@@ -91,6 +91,9 @@ Setiap Server Action mengikuti urutan ini, lewat helper bersama (mis. `secureAct
 - Aksi: `lihat`, `tambah`, `ubah`, `arsip`, `publikasi`, `ekspor`. Modul `warga` punya tambahan `lihatSensitif`.
 - Peran bawaan: Super Admin (akses penuh), Sekretaris, Bendahara, Seksi Kegiatan. Peran dapat dikustomisasi.
 - Semua pengecekan lewat `lib/permissions.ts`. Jangan menulis logika izin di tempat lain.
+- Aksi yang mengubah peran, status, atau mengarsipkan pengguna wajib memanggil `assertNotLastSuperAdmin` dan, saat menonaktifkan, mencabut sesi (`revokeUser`).
+- Setiap modul baru wajib punya test lintas-organisasi lewat aksi nyata, bukan hanya helper.
+- Tulisan data selalu lewat `secureAction` kind `'write'`.
 
 ## Keamanan dan privasi
 

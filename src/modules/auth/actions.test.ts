@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   createSession: vi.fn(),
   destroySession: vi.fn(),
+  setSessionCookie: vi.fn(),
+  registerOrganization: vi.fn(),
+  consumeAttempt: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({
@@ -19,7 +22,16 @@ vi.mock("@/lib/session", () => ({
   getSession: mocks.getSession,
   createSession: mocks.createSession,
   destroySession: mocks.destroySession,
+  setSessionCookie: mocks.setSessionCookie,
 }));
+vi.mock("./register", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./register")>();
+  return { ...actual, registerOrganization: mocks.registerOrganization };
+});
+vi.mock("./rate-limit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./rate-limit")>();
+  return { ...actual, consumeAttempt: mocks.consumeAttempt };
+});
 
 import {
   loginAction,
@@ -37,6 +49,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.headers.mockResolvedValue(new Headers());
   mocks.getSession.mockResolvedValue(null);
+  mocks.consumeAttempt.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
 });
 
 describe("guarded server actions", () => {
@@ -91,6 +104,39 @@ describe("guarded server actions", () => {
 
       expect(result).toEqual(INTERNAL_RESULT);
       expect(logged).not.toContain(secret);
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("registerOrganizationAction mengembalikan ok:true saat cookie gagal setelah commit", async () => {
+    mocks.registerOrganization.mockResolvedValue({
+      ok: true,
+      data: {
+        orgId: "org-1",
+        slug: "rt-01",
+        adminUserId: "user-1",
+        sessionToken: "token-rahasia",
+        sessionExpiresAt: new Date("2026-01-01T00:00:00Z"),
+      },
+    });
+    mocks.setSessionCookie.mockRejectedValue(new Error("cookie gagal"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const result = await registerOrganizationAction({
+        orgName: "RT 01",
+        rt: "001",
+        rw: "002",
+        admin: { name: "Admin", username: "admin.rt01", password: "KataSandi123" },
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        data: { slug: "rt-01", sessionStarted: false },
+      });
+      expect(mocks.setSessionCookie).toHaveBeenCalledOnce();
       expect(mocks.createSession).not.toHaveBeenCalled();
     } finally {
       errorSpy.mockRestore();

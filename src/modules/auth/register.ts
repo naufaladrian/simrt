@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { scoped } from "@/lib/scope";
+import { insertSession } from "@/lib/session";
 import { getDefaultRoles } from "./default-roles";
 import { hashPassword } from "./password";
 import {
@@ -74,7 +75,13 @@ export type RegisterOrganizationInput = z.infer<
 export type RegisterOrganizationResult =
   | {
       ok: true;
-      data: { orgId: string; slug: string; adminUserId: string };
+      data: {
+        orgId: string;
+        slug: string;
+        adminUserId: string;
+        sessionToken: string;
+        sessionExpiresAt: Date;
+      };
     }
   | {
       ok: false;
@@ -247,7 +254,15 @@ export async function registerOrganization(
           }),
         );
 
-        return { orgId: org.id, slug, adminUserId: adminUser.id };
+        const session = await insertSession(tx, adminUser.id, org.id);
+
+        return {
+          orgId: org.id,
+          slug,
+          adminUserId: adminUser.id,
+          sessionToken: session.token,
+          sessionExpiresAt: session.expiresAt,
+        };
       });
 
       return { ok: true, data: created };

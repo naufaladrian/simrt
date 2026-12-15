@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { setDatabaseForTests } from "@/db";
@@ -53,7 +53,7 @@ const baseSession: Session = {
 
 const allowedPermissions: Permissions = {
   isDefaultAdmin: false,
-  modules: { warga: new Set<PermissionAction>(["tambah"]) },
+  modules: { warga: new Set<PermissionAction>(["tambah", "lihat"]) },
 };
 
 const deniedPermissions: Permissions = {
@@ -82,9 +82,15 @@ describe("secureAction", () => {
     mocks.getSession.mockResolvedValue(null);
 
     const action = secureAction({
+      kind: "write",
       module: "warga",
       action: "tambah",
       schema,
+      audit: {
+        action: "warga.tambah",
+        entityType: "warga",
+        entityId: () => "id-uji",
+      },
       handler: async () => ({ saved: true }),
     });
 
@@ -103,9 +109,15 @@ describe("secureAction", () => {
 
     const blockedHandler = vi.fn(async () => ({ saved: true }));
     const blockedAction = secureAction({
+      kind: "write",
       module: "warga",
       action: "tambah",
       schema,
+      audit: {
+        action: "warga.tambah",
+        entityType: "warga",
+        entityId: () => "id-uji",
+      },
       handler: blockedHandler,
     });
 
@@ -116,8 +128,9 @@ describe("secureAction", () => {
     expect(blockedHandler).not.toHaveBeenCalled();
 
     const allowedAction = secureAction({
+      kind: "read",
       module: "warga",
-      action: "tambah",
+      action: "lihat",
       schema,
       allowMustChangePassword: true,
       handler: async () => ({ saved: true }),
@@ -132,9 +145,15 @@ describe("secureAction", () => {
   it("mengembalikan fieldErrors saat validasi gagal", async () => {
     const handler = vi.fn(async () => ({ saved: true }));
     const action = secureAction({
+      kind: "write",
       module: "warga",
       action: "tambah",
       schema,
+      audit: {
+        action: "warga.tambah",
+        entityType: "warga",
+        entityId: () => "id-uji",
+      },
       handler,
     });
 
@@ -154,9 +173,15 @@ describe("secureAction", () => {
 
     const handler = vi.fn(async () => ({ saved: true }));
     const action = secureAction({
+      kind: "write",
       module: "warga",
       action: "tambah",
       schema,
+      audit: {
+        action: "warga.tambah",
+        entityType: "warga",
+        entityId: () => "id-uji",
+      },
       handler,
     });
 
@@ -182,8 +207,9 @@ describe("secureAction", () => {
     );
 
     const action = secureAction({
+      kind: "read",
       module: "warga",
-      action: "tambah",
+      action: "lihat",
       schema,
       handler,
     });
@@ -200,9 +226,15 @@ describe("secureAction", () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const action = secureAction({
+      kind: "write",
       module: "warga",
       action: "tambah",
       schema,
+      audit: {
+        action: "warga.tambah",
+        entityType: "warga",
+        entityId: () => "id-uji",
+      },
       handler: async () => {
         throw new Error(secret);
       },
@@ -272,10 +304,10 @@ itWithDatabase(
 
     try {
       const action = secureAction<{ name: string }, { id: string }>({
+        kind: "write",
         module: "pengaturan",
         action: "tambah",
         schema,
-        transaction: true,
         audit: {
           action: "pengaturan.tambah",
           entityType: "role",
@@ -313,6 +345,140 @@ itWithDatabase(
       expect(leakedRoles).toHaveLength(0);
       expect(logs).toHaveLength(0);
     } finally {
+      errorSpy.mockRestore();
+      await db.delete(auditLogs).where(eq(auditLogs.orgId, org.id));
+      await db.delete(users).where(eq(users.id, user.id));
+      await db.delete(roles).where(eq(roles.orgId, org.id));
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
+  },
+);
+
+itWithDatabase(
+  "membatalkan perubahan handler saat audit write gagal",
+  async () => {
+    const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
+    const [org] = await db
+      .insert(organizations)
+      .values({
+        name: "RT Uji Audit",
+        slug: `uji-audit-${suffix}`,
+        rt: "001",
+        rw: "001",
+      })
+      .returning({ id: organizations.id });
+    const [role] = await db
+      .insert(roles)
+      .values({ orgId: org.id, name: `Peran Uji ${suffix}` })
+      .returning({ id: roles.id });
+    const username = `uji-audit-${suffix}`;
+    const [user] = await db
+      .insert(users)
+      .values({
+        orgId: org.id,
+        roleId: role.id,
+        username,
+        name: "Pengguna Uji",
+        passwordHash: "hash-fiktif",
+      })
+      .returning({ id: users.id });
+
+    mocks.getSession.mockResolvedValue({
+      sessionId: "sesi-db-uji",
+      user: {
+        id: user.id,
+        orgId: org.id,
+        roleId: role.id,
+        username,
+        name: "Pengguna Uji",
+        mustChangePassword: false,
+      },
+    });
+    mocks.getSessionPermissions.mockResolvedValue({
+      isDefaultAdmin: true,
+      modules: {},
+    });
+
+    const newRoleName = `Peran Audit Gagal ${suffix}`;
+    const functionName = `reject_action_audit_${suffix}`;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await db.execute(
+      sql.raw(`
+        CREATE FUNCTION ${functionName}() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.action = 'pengaturan.tambah.gagal' THEN
+            RAISE EXCEPTION 'forced audit failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+      `),
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE TRIGGER ${functionName} BEFORE INSERT ON audit_logs ` +
+          `FOR EACH ROW EXECUTE FUNCTION ${functionName}();`,
+      ),
+    );
+
+    try {
+      const action = secureAction<{ name: string }, { id: string }>({
+        kind: "write",
+        module: "pengaturan",
+        action: "tambah",
+        schema,
+        audit: {
+          action: "pengaturan.tambah.gagal",
+          entityType: "role",
+          entityId: (data) => data.id,
+        },
+        handler: async ({
+          db: tx,
+          orgId,
+          input,
+        }): Promise<{ id: string }> => {
+          const [created] = await tx
+            .insert(roles)
+            .values({ orgId, name: input.name })
+            .returning({ id: roles.id });
+          return { id: created.id };
+        },
+      });
+
+      await expect(action({ name: newRoleName })).resolves.toMatchObject({
+        ok: false,
+        code: "INTERNAL",
+      });
+
+      const leakedRoles = await db
+        .select({ id: roles.id })
+        .from(roles)
+        .where(eq(roles.name, newRoleName));
+      const logs = await db
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(eq(auditLogs.orgId, org.id));
+
+      expect(leakedRoles).toHaveLength(0);
+      expect(logs).toHaveLength(0);
+    } finally {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          await db.execute(
+            sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON audit_logs;`),
+          );
+          await db.execute(
+            sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
+          );
+          break;
+        } catch (error) {
+          const code = (error as { code?: unknown })?.code;
+          if (code !== "40P01" || attempt === 2) {
+            throw error;
+          }
+        }
+      }
       errorSpy.mockRestore();
       await db.delete(auditLogs).where(eq(auditLogs.orgId, org.id));
       await db.delete(users).where(eq(users.id, user.id));

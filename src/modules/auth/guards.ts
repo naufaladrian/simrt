@@ -1,8 +1,8 @@
 import "server-only";
 
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { roles, users } from "./schema";
+import { roles, sessions, users } from "./schema";
 
 export class LastSuperAdminError extends Error {
   readonly code = "LAST_SUPER_ADMIN" as const;
@@ -22,32 +22,7 @@ export async function assertNotLastSuperAdmin(
   orgId: string,
   userId: string,
 ): Promise<void> {
-  const [target] = await tx
-    .select({
-      status: users.status,
-      isDefaultAdmin: roles.isDefaultAdmin,
-      roleArchivedAt: roles.archivedAt,
-    })
-    .from(users)
-    .innerJoin(
-      roles,
-      and(eq(roles.id, users.roleId), eq(roles.orgId, users.orgId)),
-    )
-    .where(and(eq(users.orgId, orgId), eq(users.id, userId)))
-    .limit(1);
-
-  // Hanya pengguna aktif dengan peran admin yang tidak diarsipkan yang
-  // memengaruhi jumlah Super Admin aktif.
-  if (
-    !target ||
-    target.status !== "active" ||
-    !target.isDefaultAdmin ||
-    target.roleArchivedAt !== null
-  ) {
-    return;
-  }
-
-  const [otherAdmin] = await tx
+  const activeAdmins = await tx
     .select({ id: users.id })
     .from(users)
     .innerJoin(
@@ -60,12 +35,35 @@ export async function assertNotLastSuperAdmin(
         eq(users.status, "active"),
         eq(roles.isDefaultAdmin, true),
         isNull(roles.archivedAt),
-        ne(users.id, userId),
       ),
     )
-    .limit(1);
+    .for("update");
 
-  if (!otherAdmin) {
+  const isTargetActiveAdmin = activeAdmins.some((row) => row.id === userId);
+
+  if (!isTargetActiveAdmin) {
+    return;
+  }
+
+  if (activeAdmins.length <= 1) {
     throw new LastSuperAdminError();
   }
+}
+
+export async function revokeUser(
+  tx: DbTransaction,
+  orgId: string,
+  userId: string,
+  options: { status: "disabled" },
+): Promise<void> {
+  await assertNotLastSuperAdmin(tx, orgId, userId);
+
+  await tx
+    .update(users)
+    .set({ status: options.status })
+    .where(and(eq(users.orgId, orgId), eq(users.id, userId)));
+
+  await tx
+    .delete(sessions)
+    .where(and(eq(sessions.orgId, orgId), eq(sessions.userId, userId)));
 }

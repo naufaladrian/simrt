@@ -249,12 +249,22 @@ describeWithDatabase("registerOrganization", () => {
       expect(remainingUsers).toHaveLength(0);
       expect(orphanRoles).toHaveLength(0);
     } finally {
-      await db.execute(
-        sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON audit_logs;`),
-      );
-      await db.execute(
-        sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
-      );
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          await db.execute(
+            sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON audit_logs;`),
+          );
+          await db.execute(
+            sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
+          );
+          break;
+        } catch (error) {
+          const code = (error as { code?: unknown })?.code;
+          if (code !== "40P01" || attempt === 2) {
+            throw error;
+          }
+        }
+      }
     }
   });
 
@@ -451,5 +461,29 @@ describeWithDatabase("registerOrganization", () => {
     } finally {
       await dropSlugConflictTrigger(db, functionName);
     }
+  });
+
+  it("registrasi menyimpan sesi dalam transaksi", async () => {
+    const username = `admin-cookie-${suffix}`;
+    const result = await registerOrganization({
+      orgName: `RT Cookie ${suffix}`,
+      rt: "050",
+      rw: "051",
+      admin: { name: "Admin Cookie", username, password: PASSWORD },
+    });
+
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    createdOrgIds.push(result.data.orgId);
+
+    const sessionRows = await db
+      .select({ id: sessions.id, userId: sessions.userId, orgId: sessions.orgId })
+      .from(sessions)
+      .where(eq(sessions.userId, result.data.adminUserId));
+    expect(sessionRows).toHaveLength(1);
+    expect(sessionRows[0].orgId).toBe(result.data.orgId);
+    expect(result.data.sessionToken).toBeTruthy();
+    expect(result.data.sessionExpiresAt).toBeInstanceOf(Date);
   });
 });

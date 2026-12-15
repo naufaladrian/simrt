@@ -19,19 +19,25 @@ import { organizations, roles, sessions, users } from "@/modules/auth/schema";
 
 const mocks = vi.hoisted(() => {
   const jar = new Map<string, string>();
+  const options = new Map<string, Record<string, unknown>>();
 
   return {
     jar,
+    options,
     cookies: async () => ({
       get(name: string) {
         const value = jar.get(name);
         return value === undefined ? undefined : { name, value };
       },
-      set(name: string, value: string) {
+      set(name: string, value: string, opts?: Record<string, unknown>) {
         jar.set(name, value);
+        if (opts) {
+          options.set(name, opts);
+        }
       },
       delete(name: string) {
         jar.delete(name);
+        options.delete(name);
       },
     }),
   };
@@ -98,8 +104,12 @@ describeWithDatabase("sesi", () => {
 
   beforeEach(async () => {
     mocks.jar.clear();
+    mocks.options.clear();
     await db.delete(sessions).where(eq(sessions.userId, userId));
-    await db.update(users).set({ status: "active" }).where(eq(users.id, userId));
+    await db
+      .update(users)
+      .set({ status: "active", passwordChangedAt: null })
+      .where(eq(users.id, userId));
   });
 
   afterAll(async () => {
@@ -115,6 +125,12 @@ describeWithDatabase("sesi", () => {
     await createSession(userId);
 
     expect(mocks.jar.get(SESSION_COOKIE_NAME)).toBeTruthy();
+    expect(mocks.options.get(SESSION_COOKIE_NAME)).toMatchObject({
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      secure: false,
+    });
 
     const session = await getSession();
 
@@ -232,5 +248,83 @@ describeWithDatabase("sesi", () => {
       .where(eq(users.id, userId));
 
     expect(await getSession()).toBeNull();
+  });
+
+  it("menolak sesi yang dibuat sebelum password diubah", async () => {
+    await createSession(userId);
+    const token = mocks.jar.get(SESSION_COOKIE_NAME) as string;
+    const sessionId = hashToken(token);
+
+    await db
+      .update(sessions)
+      .set({ createdAt: new Date(Date.now() - 60_000) })
+      .where(eq(sessions.id, sessionId));
+    await db
+      .update(users)
+      .set({ passwordChangedAt: new Date() })
+      .where(eq(users.id, userId));
+
+    expect(await getSession()).toBeNull();
+  });
+
+  it("menolak sesi yang melewati umur absolut walau baru diperpanjang", async () => {
+    await createSession(userId);
+    const token = mocks.jar.get(SESSION_COOKIE_NAME) as string;
+    const sessionId = hashToken(token);
+
+    await db
+      .update(sessions)
+      .set({
+        createdAt: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+      })
+      .where(eq(sessions.id, sessionId));
+
+    expect(await getSession()).toBeNull();
+  });
+
+  it("memakai nama dan atribut cookie __Host- di production", async () => {
+    const original = process.env.NODE_ENV;
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const jar = new Map<string, string>();
+      const options = new Map<string, Record<string, unknown>>();
+      const cookies = async () => ({
+        get(name: string) {
+          const value = jar.get(name);
+          return value === undefined ? undefined : { name, value };
+        },
+        set(name: string, value: string, opts?: Record<string, unknown>) {
+          jar.set(name, value);
+          if (opts) options.set(name, opts);
+        },
+        delete(name: string) {
+          jar.delete(name);
+        },
+      });
+
+      vi.doMock("next/headers", () => ({ cookies }));
+      vi.doMock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
+
+      const sessionModule = await import("@/lib/session");
+      expect(sessionModule.SESSION_COOKIE_NAME).toBe("__Host-simrt_session");
+      await sessionModule.createSession(userId);
+
+      expect(options.get("__Host-simrt_session")).toMatchObject({
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: true,
+      });
+      expect(options.get("__Host-simrt_session")).not.toHaveProperty("domain");
+    } finally {
+      vi.stubEnv("NODE_ENV", original ?? "test");
+      vi.resetModules();
+      vi.doMock("next/headers", () => ({ cookies: mocks.cookies }));
+      vi.doMock("next/navigation", () => ({
+        redirect: (url: string) => { throw new Error(`redirect:${url}`); },
+      }));
+    }
   });
 });
