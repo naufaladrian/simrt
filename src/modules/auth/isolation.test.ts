@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { setDatabaseForTests } from "@/db";
 import {
-  createDatabase,
+  setDatabaseForTests,
   type Database,
   type DatabaseConnection,
-} from "@/db/client";
+} from "@/db";
+import { createDatabase } from "@/db/client";
 import { scoped } from "@/lib/scope";
 import { requireTestDatabase } from "@/test/db";
 import { registerOrganization } from "./register";
 import {
   auditLogs,
+  groups,
   organizations,
   rolePermissions,
   roles,
@@ -82,12 +83,30 @@ describeWithDatabase("isolasi organisasi", () => {
       .delete(rolePermissions)
       .where(inArray(rolePermissions.orgId, orgIds));
     await db.delete(roles).where(inArray(roles.orgId, orgIds));
+    await db.delete(groups).where(inArray(groups.orgId, orgIds));
     await db
       .delete(organizations)
       .where(inArray(organizations.id, orgIds));
 
     setDatabaseForTests(undefined);
     await connection.pool.end();
+  });
+
+  it("memberi dua RT tipe kelompok yang sama dengan ID berbeda", async () => {
+    const [groupsA, groupsB] = await Promise.all(
+      [orgAId, orgBId].map((orgId) =>
+        db
+          .select({ id: groups.id, type: groups.type })
+          .from(groups)
+          .where(scoped(orgId).where(groups))
+          .orderBy(groups.type),
+      ),
+    );
+
+    expect(groupsA.map((group) => group.type)).toEqual(["bapak", "ibu"]);
+    expect(groupsB.map((group) => group.type)).toEqual(["bapak", "ibu"]);
+    const groupIds = new Set([...groupsA, ...groupsB].map((group) => group.id));
+    expect(groupIds.size).toBe(4);
   });
 
   it("tidak dapat membaca roles, users, atau audit_logs organisasi lain", async () => {

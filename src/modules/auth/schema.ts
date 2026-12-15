@@ -22,6 +22,7 @@ import {
 export const permissionModule = pgEnum("permission_module", permissionModules);
 export const permissionAction = pgEnum("permission_action", permissionActions);
 export const userStatus = pgEnum("user_status", ["active", "disabled"]);
+export const groupType = pgEnum("group_type", ["bapak", "ibu"]);
 
 // Nama constraint unik dipakai untuk membedakan bentrok slug dan username.
 export const ORGANIZATION_SLUG_UNIQUE_CONSTRAINT =
@@ -39,6 +40,23 @@ export const organizations = pgTable("organizations", {
   kotaKabupaten: text("kota_kabupaten"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const groups = pgTable(
+  "groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    type: groupType("type").notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("groups_org_id_type_unique").on(table.orgId, table.type),
+    unique("groups_org_id_id_unique").on(table.orgId, table.id),
+  ],
+);
 
 export const roles = pgTable(
   "roles",

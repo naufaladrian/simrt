@@ -10,6 +10,7 @@ import { getDefaultRoles } from "./default-roles";
 import { hashPassword } from "./password";
 import {
   auditLogs,
+  groups,
   ORGANIZATION_SLUG_UNIQUE_CONSTRAINT,
   organizations,
   rolePermissions,
@@ -153,8 +154,8 @@ function registrationFailure(error: unknown): RegisterOrganizationResult {
 }
 
 /**
- * Mendaftarkan organisasi RT baru secara atomik: organisasi, peran bawaan,
- * izin peran, akun Super Admin, dan audit log dibuat dalam satu transaksi.
+ * Membuat organisasi RT, kelompok dan peran bawaan, izin peran,
+ * akun Super Admin, audit log, dan sesi dalam satu transaksi.
  */
 export async function registerOrganization(
   input: unknown,
@@ -214,6 +215,11 @@ export async function registerOrganization(
           .returning({ id: organizations.id });
 
         const orgScope = scoped(org.id);
+        await tx.insert(groups).values([
+          orgScope.values(groups, { type: "bapak" as const, name: "Bapak-bapak" }),
+          orgScope.values(groups, { type: "ibu" as const, name: "Ibu-ibu" }),
+        ]);
+
         const defaultRoles = getDefaultRoles();
         const roleRows = await tx
           .insert(roles)

@@ -3,10 +3,35 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { createDatabase } from "../../db/client";
 import { requireTestDatabase } from "../../test/db";
-import { auditLogs, organizations, rolePermissions, roles, sessions, users } from "./schema";
+import { auditLogs, groups, organizations, rolePermissions, roles, sessions, users } from "./schema";
 
 const databaseUrl = requireTestDatabase();
 const itWithDatabase = databaseUrl ? it : it.skip;
+
+itWithDatabase("menolak tipe kelompok duplikat dalam satu organisasi", async () => {
+  const { db, pool } = createDatabase(databaseUrl as string);
+
+  try {
+    await expect(db.transaction(async (tx) => {
+      const [org] = await tx.insert(organizations).values({
+        name: "RT Kelompok Fiktif",
+        slug: randomUUID(),
+        rt: "001",
+        rw: "001",
+      }).returning({ id: organizations.id });
+
+      await tx.insert(groups).values([
+        { orgId: org.id, type: "bapak", name: "Bapak-bapak" },
+        { orgId: org.id, type: "bapak", name: "Nama Lain" },
+      ]);
+      tx.rollback();
+    })).rejects.toMatchObject({
+      cause: { code: "23505", constraint: "groups_org_id_type_unique" },
+    });
+  } finally {
+    await pool.end();
+  }
+});
 
 itWithDatabase("menolak relasi lintas organisasi dan mempertahankan audit", async () => {
   const { db, pool } = createDatabase(databaseUrl as string);

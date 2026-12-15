@@ -1,18 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { setDatabaseForTests } from "@/db";
 import {
-  createDatabase,
+  setDatabaseForTests,
   type Database,
   type DatabaseConnection,
-} from "@/db/client";
+} from "@/db";
+import { createDatabase } from "@/db/client";
+import { scoped } from "@/lib/scope";
 import { requireTestDatabase } from "@/test/db";
 import { getDefaultRoles } from "./default-roles";
 import { verifyPassword } from "./password";
 import { registerOrganization } from "./register";
 import {
   auditLogs,
+  groups,
   organizations,
   ORGANIZATION_SLUG_UNIQUE_CONSTRAINT,
   rolePermissions,
@@ -129,6 +131,7 @@ describeWithDatabase("registerOrganization", () => {
         .delete(rolePermissions)
         .where(inArray(rolePermissions.orgId, createdOrgIds));
       await db.delete(roles).where(inArray(roles.orgId, createdOrgIds));
+      await db.delete(groups).where(inArray(groups.orgId, createdOrgIds));
       await db
         .delete(organizations)
         .where(inArray(organizations.id, createdOrgIds));
@@ -138,7 +141,7 @@ describeWithDatabase("registerOrganization", () => {
     await connection.pool.end();
   });
 
-  it("membuat organisasi, lima peran, izin, admin, dan audit secara atomik", async () => {
+  it("membuat organisasi, dua kelompok, lima peran, izin, admin, dan audit secara atomik", async () => {
     const username = `admin-org-${suffix}`;
     const orgName = `RT Register ${suffix}`;
     const result = await registerOrganization({
@@ -167,6 +170,16 @@ describeWithDatabase("registerOrganization", () => {
     expect(org.rt).toBe("001");
     expect(org.rw).toBe("002");
     expect(org.kelurahanDesa).toBe("Kelurahan Uji");
+
+    const groupRows = await db
+      .select({ type: groups.type, name: groups.name })
+      .from(groups)
+      .where(scoped(org.id).where(groups))
+      .orderBy(groups.type);
+    expect(groupRows).toEqual([
+      { type: "bapak", name: "Bapak-bapak" },
+      { type: "ibu", name: "Ibu-ibu" },
+    ]);
 
     const roleRows = await db
       .select()
@@ -234,6 +247,65 @@ describeWithDatabase("registerOrganization", () => {
     createdOrgIds.push(result.data.orgId);
 
     expect(result.data.slug).toBe("rt-040-rw-041");
+  });
+
+  it("rollback penuh saat pembuatan kelompok gagal", async () => {
+    const trigger = sql.identifier(`reject_registration_group_${suffix}`);
+    const orgName = `Rollback Kelompok ${suffix}`;
+    const username = `rollback-group-${suffix}`;
+
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`
+        CREATE FUNCTION ${trigger}() RETURNS trigger AS $$
+        BEGIN
+          IF NEW.type = 'ibu' AND EXISTS (
+            SELECT 1 FROM organizations
+            WHERE id = NEW.org_id AND name = TG_ARGV[0]
+          ) THEN
+            RAISE EXCEPTION 'forced group failure';
+          END IF;
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql
+      `);
+      await tx.execute(sql`
+        CREATE TRIGGER ${trigger} BEFORE INSERT ON groups
+        FOR EACH ROW EXECUTE FUNCTION ${trigger}(${orgName})
+      `.inlineParams());
+    });
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const result = await registerOrganization({
+        orgName,
+        rt: "003",
+        rw: "004",
+        admin: { name: "Admin Rollback", username, password: PASSWORD },
+      });
+
+      const remainingOrgs = await db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.name, orgName));
+      createdOrgIds.push(...remainingOrgs.map((org) => org.id));
+
+      expect(result).toMatchObject({ ok: false, code: "INTERNAL" });
+      expect(errorSpy).toHaveBeenCalledWith(
+        "registerOrganization gagal:",
+        expect.stringContaining("(P0001)"),
+      );
+      expect(remainingOrgs).toHaveLength(0);
+      await expect(
+        db.select({ id: users.id }).from(users).where(eq(users.username, username)),
+      ).resolves.toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`DROP TRIGGER ${trigger} ON groups`);
+        await tx.execute(sql`DROP FUNCTION ${trigger}()`);
+      });
+    }
   });
 
   it("rollback penuh saat penulisan audit gagal", async () => {
