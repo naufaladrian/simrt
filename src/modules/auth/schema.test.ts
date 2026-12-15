@@ -2,9 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 import { createDatabase } from "../../db/client";
+import { requireTestDatabase } from "../../test/db";
 import { auditLogs, organizations, rolePermissions, roles, sessions, users } from "./schema";
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = requireTestDatabase();
 const itWithDatabase = databaseUrl ? it : it.skip;
 
 itWithDatabase("menolak relasi lintas organisasi dan mempertahankan audit", async () => {

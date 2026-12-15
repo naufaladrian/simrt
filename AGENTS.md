@@ -67,6 +67,11 @@ Aturan impor:
   - Pendaftaran RT baru membuat organisasi, peran bawaan (Super Admin, Sekretaris, Bendahara, Seksi Kegiatan), kategori bawaan, dan akun Super Admin dalam **satu transaksi database**.
   - Halaman publik diakses lewat `slug` organisasi dan hanya membaca data organisasi itu.
   - Setiap modul wajib punya test isolasi: pengguna organisasi A tidak dapat membaca atau mengubah data organisasi B.
+- Semua query tabel bisnis ber-`org_id` memakai helper `scoped(orgId)` dari `lib/scope.ts`; `orgId` selalu berasal dari sesi, bukan input klien.
+  - `scoped(orgId).where(tabel, ...kondisi)` selalu menambahkan `org_id` sebelum kondisi tambahan.
+  - `scoped(orgId).values(tabel, data)` menimpa `org_id` pada data sehingga nilai dari klien diabaikan.
+  - Jangan menulis `eq(tabel.orgId, ...)` manual di query modul.
+  - Tabel lintas organisasi seperti `organizations` dan `rate_limits` tidak memakai helper ini.
 
 ## Alur tulis data (wajib sama di semua modul)
 
@@ -80,12 +85,17 @@ Setiap Server Action mengikuti urutan ini, lewat helper bersama (mis. `secureAct
 6. `revalidatePath` / `revalidateTag` yang relevan.
 7. Kembalikan hasil terstruktur `{ ok: true, data }` atau `{ ok: false, error }`. Jangan melempar error mentah ke UI.
 
+Pengecualian: alur auth pra-sesi (login, logout, registrasi, serta pemuatan sesi dan izin di `src/lib/session.ts`, `src/lib/permissions.ts`, dan `src/modules/auth`) boleh memakai filter `org_id` manual dan tulisan langsung tanpa `secureAction`, karena sesi belum ada atau modul ini yang membangunnya. Pengecualian tidak berlaku untuk modul lain.
+
 ## Izin dan peran
 
 - Modul: `warga`, `keuangan`, `kegiatan`, `dokumentasi`, `struktur`, `pengaturan`.
 - Aksi: `lihat`, `tambah`, `ubah`, `arsip`, `publikasi`, `ekspor`. Modul `warga` punya tambahan `lihatSensitif`.
 - Peran bawaan: Super Admin (akses penuh), Sekretaris, Bendahara, Seksi Kegiatan. Peran dapat dikustomisasi.
 - Semua pengecekan lewat `lib/permissions.ts`. Jangan menulis logika izin di tempat lain.
+- Aksi yang mengubah peran, status, atau mengarsipkan pengguna wajib memanggil `assertNotLastSuperAdmin` dan, saat menonaktifkan, mencabut sesi (`revokeUser`).
+- Setiap modul baru wajib punya test lintas-organisasi lewat aksi nyata, bukan hanya helper.
+- Tulisan data selalu lewat `secureAction` kind `'write'`.
 
 ## Keamanan dan privasi
 
@@ -137,6 +147,7 @@ Setiap Server Action mengikuti urutan ini, lewat helper bersama (mis. `secureAct
 4. Jalankan `npm run dev` dan uji alur yang diubah dengan peran yang sesuai. Uji juga satu peran tanpa izin untuk memastikan aksi ditolak di server, bukan hanya disembunyikan.
 5. Periksa 375px dan desktop, dan pastikan tidak ada error di console.
 6. Jika menyentuh skema: migrasi ter-generate, bisa dijalankan dari database kosong, dan seed tetap berjalan.
+7. Test database wajib memakai `TEST_DATABASE_URL` dan tidak pernah `DATABASE_URL`.
 
 Belum ada test runner. Jika tugas menambah logika uang, saldo, atau izin, tambahkan test dengan runner yang disepakati dan sebutkan di laporan.
 

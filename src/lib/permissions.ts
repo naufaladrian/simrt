@@ -1,3 +1,8 @@
+import "server-only";
+
+import { and, eq, isNull } from "drizzle-orm";
+import { cache } from "react";
+
 export const permissionModules = [
   "warga",
   "keuangan",
@@ -30,3 +35,94 @@ export type StandardPermissionAction = (typeof standardPermissionActions)[number
 export type Permission =
   | { module: "warga"; action: PermissionAction }
   | { module: Exclude<PermissionModule, "warga">; action: StandardPermissionAction };
+
+export type Permissions = {
+  isDefaultAdmin: boolean;
+  modules: Partial<Record<PermissionModule, Set<PermissionAction>>>;
+};
+
+export function can(
+  permissions: Permissions,
+  module: PermissionModule,
+  action: PermissionAction,
+): boolean {
+  if (permissions.isDefaultAdmin) {
+    return true;
+  }
+
+  return permissions.modules[module]?.has(action) ?? false;
+}
+
+/**
+ * Membaca izin sebuah peran dari database. Impor database dilakukan saat
+ * fungsi dipanggil agar modul ini tetap aman diimpor oleh skema Drizzle.
+ * Peran yang tidak ditemukan atau diarsipkan menghasilkan izin kosong.
+ */
+export async function loadPermissions(
+  orgId: string,
+  roleId: string,
+): Promise<Permissions> {
+  const { getDb } = await import("@/db");
+  const { rolePermissions, roles } = await import("@/db/schema");
+
+  const rows = await getDb()
+    .select({
+      isDefaultAdmin: roles.isDefaultAdmin,
+      module: rolePermissions.module,
+      action: rolePermissions.action,
+    })
+    .from(roles)
+    .leftJoin(
+      rolePermissions,
+      and(
+        eq(rolePermissions.roleId, roles.id),
+        eq(rolePermissions.orgId, roles.orgId),
+      ),
+    )
+    .where(
+      and(
+        eq(roles.id, roleId),
+        eq(roles.orgId, orgId),
+        isNull(roles.archivedAt),
+      ),
+    );
+
+  if (rows.length === 0) {
+    return { isDefaultAdmin: false, modules: {} };
+  }
+
+  const permissions: Permissions = {
+    isDefaultAdmin: rows[0]?.isDefaultAdmin ?? false,
+    modules: {},
+  };
+
+  for (const row of rows) {
+    if (!row.module || !row.action) {
+      continue;
+    }
+
+    const actions =
+      permissions.modules[row.module] ?? new Set<PermissionAction>();
+    actions.add(row.action);
+    permissions.modules[row.module] = actions;
+  }
+
+  return permissions;
+}
+
+/**
+ * Izin untuk sesi aktif, disimpan per request oleh React cache agar tidak
+ * dibaca berulang kali dalam satu request.
+ */
+export const getSessionPermissions = cache(
+  async (): Promise<Permissions | null> => {
+    const { getSession } = await import("./session");
+    const session = await getSession();
+
+    if (!session) {
+      return null;
+    }
+
+    return loadPermissions(session.user.orgId, session.user.roleId);
+  },
+);

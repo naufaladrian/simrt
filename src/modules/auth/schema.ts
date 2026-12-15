@@ -4,6 +4,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -21,6 +22,11 @@ import {
 export const permissionModule = pgEnum("permission_module", permissionModules);
 export const permissionAction = pgEnum("permission_action", permissionActions);
 export const userStatus = pgEnum("user_status", ["active", "disabled"]);
+
+// Nama constraint unik dipakai untuk membedakan bentrok slug dan username.
+export const ORGANIZATION_SLUG_UNIQUE_CONSTRAINT =
+  "organizations_slug_unique";
+export const USER_USERNAME_UNIQUE_CONSTRAINT = "users_username_unique";
 
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -45,6 +51,7 @@ export const roles = pgTable(
     description: text("description"),
     isDefaultAdmin: boolean("is_default_admin").notNull().default(false),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archiveReason: text("archive_reason"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
@@ -97,6 +104,8 @@ export const users = pgTable(
     passwordChangedAt: timestamp("password_changed_at", { withTimezone: true }),
     name: text("name").notNull(),
     status: userStatus("status").notNull().default("active"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archiveReason: text("archive_reason"),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -136,6 +145,21 @@ export const sessions = pgTable(
     }).onDelete("restrict"),
     check("sessions_id_sha256_hex", sql`${table.id} ~ '^[0-9a-f]{64}$'`),
   ],
+);
+
+// Penghitung percobaan lintas organisasi (misalnya login per username+IP).
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull().default(0),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    blockedUntil: timestamp("blocked_until", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("rate_limits_expires_at_idx").on(table.expiresAt)],
 );
 
 export const auditLogs = pgTable(
