@@ -10,9 +10,11 @@ import { getDefaultRoles } from "./default-roles";
 import { hashPassword } from "./password";
 import {
   auditLogs,
+  ORGANIZATION_SLUG_UNIQUE_CONSTRAINT,
   organizations,
   rolePermissions,
   roles,
+  USER_USERNAME_UNIQUE_CONSTRAINT,
   users,
 } from "./schema";
 import { generateUniqueSlug, SlugGenerationError } from "./slug";
@@ -96,7 +98,10 @@ class UsernameTakenError extends Error {
   }
 }
 
-function databaseErrorCode(error: unknown): string | undefined {
+function databaseErrorValue(
+  error: unknown,
+  property: "code" | "constraint",
+): string | undefined {
   let current: unknown = error;
 
   for (let depth = 0; depth < 5; depth += 1) {
@@ -104,9 +109,9 @@ function databaseErrorCode(error: unknown): string | undefined {
       return undefined;
     }
 
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === "string") {
-      return code;
+    const value = (current as Record<string, unknown>)[property];
+    if (typeof value === "string") {
+      return value;
     }
 
     current = (current as { cause?: unknown }).cause;
@@ -115,8 +120,36 @@ function databaseErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  return databaseErrorCode(error) === "23505";
+function databaseErrorCode(error: unknown): string | undefined {
+  return databaseErrorValue(error, "code");
+}
+
+/**
+ * Mengembalikan nama constraint hanya untuk pelanggaran unik (23505), agar
+ * pemanggil dapat membedakan bentrok slug, username, dan constraint lain.
+ */
+function uniqueViolationConstraint(error: unknown): string | null {
+  if (databaseErrorCode(error) !== "23505") {
+    return null;
+  }
+
+  return databaseErrorValue(error, "constraint") ?? null;
+}
+
+function registrationFailure(error: unknown): RegisterOrganizationResult {
+  const code = databaseErrorCode(error);
+  const errorName = error instanceof Error ? error.name : "UnknownError";
+
+  console.error(
+    "registerOrganization gagal:",
+    code ? `${errorName} (${code})` : errorName,
+  );
+
+  return {
+    ok: false,
+    error: "Pendaftaran gagal. Coba lagi.",
+    code: "INTERNAL",
+  };
 }
 
 /**
@@ -287,22 +320,17 @@ export async function registerOrganization(
         continue;
       }
 
-      if (isUniqueViolation(error)) {
-        // Setelah rollback, bedakan bentrok username dari bentrok slug.
-        const [existingUser] = await db
-          .select({ id: users.id })
-          .from(users)
-          .where(eq(users.username, data.admin.username))
-          .limit(1);
+      const constraint = uniqueViolationConstraint(error);
 
-        if (existingUser) {
-          return {
-            ok: false,
-            error: "Username sudah digunakan",
-            code: "USERNAME_TAKEN",
-          };
-        }
+      if (constraint === USER_USERNAME_UNIQUE_CONSTRAINT) {
+        return {
+          ok: false,
+          error: "Username sudah digunakan",
+          code: "USERNAME_TAKEN",
+        };
+      }
 
+      if (constraint === ORGANIZATION_SLUG_UNIQUE_CONSTRAINT) {
         if (attempt === MAX_SLUG_ATTEMPTS - 1) {
           return {
             ok: false,
@@ -314,20 +342,9 @@ export async function registerOrganization(
         continue;
       }
 
-      const code = databaseErrorCode(error);
-      const errorName =
-        error instanceof Error ? error.name : "UnknownError";
-
-      console.error(
-        "registerOrganization gagal:",
-        code ? `${errorName} (${code})` : errorName,
-      );
-
-      return {
-        ok: false,
-        error: "Pendaftaran gagal. Coba lagi.",
-        code: "INTERNAL",
-      };
+      // Constraint unik lain (dan error non-unik) tidak boleh dianggap bentrok
+      // slug atau username; semuanya menjadi kegagalan internal.
+      return registrationFailure(error);
     }
   }
 

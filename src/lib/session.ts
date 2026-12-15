@@ -14,9 +14,8 @@ export const SESSION_COOKIE_NAME =
     ? "__Host-simrt_session"
     : "simrt_session";
 
-const SESSION_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
-const RENEW_THRESHOLD_MS = 7 * 24 * 60 * 60 * 1000;
-const ABSOLUTE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+const ABSOLUTE_MAX_AGE_MS = SESSION_DURATION_MS;
 const TOKEN_BYTES = 32;
 
 export type SessionUser = {
@@ -59,13 +58,15 @@ export async function insertSession(
 ): Promise<InsertedSession> {
   // Yang disimpan di database hanya digest SHA-256; token mentah ada di cookie.
   const token = randomBytes(TOKEN_BYTES).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+  const createdAt = new Date();
+  const expiresAt = new Date(createdAt.getTime() + SESSION_DURATION_MS);
 
   await tx.insert(sessions).values({
     id: hashToken(token),
     userId,
     orgId,
     expiresAt,
+    createdAt,
   });
 
   return { token, expiresAt };
@@ -77,6 +78,27 @@ export async function setSessionCookie(
 ): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, cookieOptions(expiresAt));
+}
+
+export async function getSessionToken(): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get(SESSION_COOKIE_NAME)?.value ?? null;
+}
+
+export async function clearSessionCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(SESSION_COOKIE_NAME);
+}
+
+/**
+ * Menghapus baris sesi berdasarkan token mentah. Dipakai untuk pembersihan
+ * setelah commit, misalnya ketika cookie gagal diatur.
+ */
+export async function deleteSessionByToken(
+  token: string,
+  executor: DbExecutor = getDb(),
+): Promise<void> {
+  await executor.delete(sessions).where(eq(sessions.id, hashToken(token)));
 }
 
 export async function createSession(userId: string): Promise<void> {
@@ -96,8 +118,7 @@ export async function createSession(userId: string): Promise<void> {
 }
 
 export async function getSession(): Promise<Session | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const token = await getSessionToken();
 
   if (!token) {
     return null;
@@ -117,6 +138,7 @@ export async function getSession(): Promise<Session | null> {
       name: users.name,
       mustChangePassword: users.mustChangePassword,
       status: users.status,
+      archivedAt: users.archivedAt,
       passwordChangedAt: users.passwordChangedAt,
     })
     .from(sessions)
@@ -144,32 +166,8 @@ export async function getSession(): Promise<Session | null> {
     return null;
   }
 
-  if (row.status !== "active") {
+  if (row.status !== "active" || row.archivedAt !== null) {
     return null;
-  }
-
-  // Sesi bergulir: perpanjang saat sisa waktunya kurang dari 7 hari, tetapi
-  // tidak boleh melewati batas umur absolut sejak sesi dibuat.
-  if (row.expiresAt.getTime() - now < RENEW_THRESHOLD_MS) {
-    const nextExpiresAt = Math.min(
-      now + SESSION_DURATION_MS,
-      absoluteExpiresAt,
-    );
-
-    if (nextExpiresAt > row.expiresAt.getTime()) {
-      const expiresAt = new Date(nextExpiresAt);
-      await db
-        .update(sessions)
-        .set({ expiresAt })
-        .where(eq(sessions.id, sessionId));
-
-      try {
-        cookieStore.set(SESSION_COOKIE_NAME, token, cookieOptions(expiresAt));
-      } catch {
-        // getSession juga dipanggil saat render Server Component, ketika cookie
-        // belum boleh diubah. Masa berlaku di database tetap diperpanjang.
-      }
-    }
   }
 
   return {
@@ -196,19 +194,16 @@ export async function requireSession(): Promise<Session> {
 }
 
 export async function destroySession(): Promise<void> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const token = await getSessionToken();
 
   if (token) {
-    await getDb()
-      .delete(sessions)
-      .where(eq(sessions.id, hashToken(token)));
+    await deleteSessionByToken(token);
   }
 
   try {
-    cookieStore.delete(SESSION_COOKIE_NAME);
+    await clearSessionCookie();
   } catch {
-    // Sama seperti perpanjangan: cookie hanya dapat diubah di Server Action.
+    // Cookie hanya dapat diubah di Server Action.
   }
 }
 

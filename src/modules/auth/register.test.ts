@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray, isNull, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setDatabaseForTests } from "@/db";
 import {
   createDatabase,
@@ -14,9 +14,11 @@ import { registerOrganization } from "./register";
 import {
   auditLogs,
   organizations,
+  ORGANIZATION_SLUG_UNIQUE_CONSTRAINT,
   rolePermissions,
   roles,
   sessions,
+  USER_USERNAME_UNIQUE_CONSTRAINT,
   users,
 } from "./schema";
 
@@ -30,13 +32,16 @@ async function createSlugConflictTrigger(
   db: Database,
   functionName: string,
   predicate: string,
+  constraint: string = ORGANIZATION_SLUG_UNIQUE_CONSTRAINT,
 ): Promise<void> {
   await db.execute(
     sql.raw(`
       CREATE FUNCTION ${functionName}() RETURNS trigger AS $$
       BEGIN
         IF NEW.slug ${predicate} THEN
-          RAISE EXCEPTION 'forced slug conflict' USING ERRCODE = '23505';
+          RAISE EXCEPTION 'forced slug conflict'
+            USING ERRCODE = '23505',
+                  CONSTRAINT = '${constraint}';
         END IF;
         RETURN NEW;
       END;
@@ -57,6 +62,46 @@ async function dropSlugConflictTrigger(
 ): Promise<void> {
   await db.execute(
     sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON organizations;`),
+  );
+  await db.execute(
+    sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
+  );
+}
+
+async function createUserConflictTrigger(
+  db: Database,
+  functionName: string,
+  predicate: string,
+  constraint: string,
+): Promise<void> {
+  await db.execute(
+    sql.raw(`
+      CREATE FUNCTION ${functionName}() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.username ${predicate} THEN
+          RAISE EXCEPTION 'forced username conflict'
+            USING ERRCODE = '23505',
+                  CONSTRAINT = '${constraint}';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+    `),
+  );
+  await db.execute(
+    sql.raw(
+      `CREATE TRIGGER ${functionName} BEFORE INSERT ON users ` +
+        `FOR EACH ROW EXECUTE FUNCTION ${functionName}();`,
+    ),
+  );
+}
+
+async function dropUserConflictTrigger(
+  db: Database,
+  functionName: string,
+): Promise<void> {
+  await db.execute(
+    sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON users;`),
   );
   await db.execute(
     sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
@@ -460,6 +505,94 @@ describeWithDatabase("registerOrganization", () => {
       expect(remainingUsers).toHaveLength(0);
     } finally {
       await dropSlugConflictTrigger(db, functionName);
+    }
+  });
+
+  it("mengembalikan INTERNAL untuk pelanggaran unik selain slug dan username", async () => {
+    const base = `unknown-constraint-${suffix}`;
+    const functionName = `unknown_constraint_slug_${suffix}`;
+    const orgName = `Unknown Constraint ${suffix}`;
+    const username = `unknown-admin-${suffix}`;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await createSlugConflictTrigger(
+      db,
+      functionName,
+      `LIKE '${base}%'`,
+      "organizations_other_unique",
+    );
+
+    try {
+      const result = await registerOrganization({
+        orgName,
+        rt: "020",
+        rw: "021",
+        admin: {
+          name: "Admin Asing",
+          username,
+          password: PASSWORD,
+        },
+      });
+
+      expect(result).toMatchObject({ ok: false, code: "INTERNAL" });
+
+      const remainingOrgs = await db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.name, orgName));
+      const remainingUsers = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, username));
+
+      expect(remainingOrgs).toHaveLength(0);
+      expect(remainingUsers).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+      await dropSlugConflictTrigger(db, functionName);
+    }
+  });
+
+  it("mengembalikan USERNAME_TAKEN untuk bentrok username dari database", async () => {
+    const base = `db-username-${suffix}`;
+    const functionName = `force_username_conflict_${suffix}`;
+    const orgName = `Username Conflict ${suffix}`;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await createUserConflictTrigger(
+      db,
+      functionName,
+      `LIKE '${base}%'`,
+      USER_USERNAME_UNIQUE_CONSTRAINT,
+    );
+
+    try {
+      const result = await registerOrganization({
+        orgName,
+        rt: "030",
+        rw: "031",
+        admin: {
+          name: "Admin Bentrok",
+          username: `${base}-admin`,
+          password: PASSWORD,
+        },
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        code: "USERNAME_TAKEN",
+        error: "Username sudah digunakan",
+      });
+
+      const remainingOrgs = await db
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.name, orgName));
+
+      expect(remainingOrgs).toHaveLength(0);
+    } finally {
+      errorSpy.mockRestore();
+      await dropUserConflictTrigger(db, functionName);
     }
   });
 

@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { roles, sessions, users } from "./schema";
+import { auditLogs, roles, sessions, users } from "./schema";
 
 export class LastSuperAdminError extends Error {
   readonly code = "LAST_SUPER_ADMIN" as const;
@@ -33,6 +33,7 @@ export async function assertNotLastSuperAdmin(
       and(
         eq(users.orgId, orgId),
         eq(users.status, "active"),
+        isNull(users.archivedAt),
         eq(roles.isDefaultAdmin, true),
         isNull(roles.archivedAt),
       ),
@@ -54,6 +55,7 @@ export async function revokeUser(
   tx: DbTransaction,
   orgId: string,
   userId: string,
+  actorUserId: string,
   options: { status: "disabled" },
 ): Promise<void> {
   await assertNotLastSuperAdmin(tx, orgId, userId);
@@ -66,4 +68,14 @@ export async function revokeUser(
   await tx
     .delete(sessions)
     .where(and(eq(sessions.orgId, orgId), eq(sessions.userId, userId)));
+
+  await tx.insert(auditLogs).values({
+    orgId,
+    userId: actorUserId,
+    action: "user.revoked",
+    module: "pengaturan",
+    entityType: "user",
+    entityId: userId,
+    metadata: {},
+  });
 }

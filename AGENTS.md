@@ -85,6 +85,8 @@ Setiap Server Action mengikuti urutan ini, lewat helper bersama (mis. `secureAct
 6. `revalidatePath` / `revalidateTag` yang relevan.
 7. Kembalikan hasil terstruktur `{ ok: true, data }` atau `{ ok: false, error }`. Jangan melempar error mentah ke UI.
 
+Pengecualian: alur auth pra-sesi (login, logout, registrasi, serta pemuatan sesi dan izin di `src/lib/session.ts`, `src/lib/permissions.ts`, dan `src/modules/auth`) boleh memakai filter `org_id` manual dan tulisan langsung tanpa `secureAction`, karena sesi belum ada atau modul ini yang membangunnya. Pengecualian tidak berlaku untuk modul lain.
+
 ## Izin dan peran
 
 - Modul: `warga`, `keuangan`, `kegiatan`, `dokumentasi`, `struktur`, `pengaturan`.

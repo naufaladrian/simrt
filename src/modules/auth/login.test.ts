@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   afterAll,
   afterEach,
@@ -16,7 +16,7 @@ import {
   type Database,
   type DatabaseConnection,
 } from "@/db/client";
-import { SESSION_COOKIE_NAME } from "@/lib/session";
+import { SESSION_COOKIE_NAME, createSession } from "@/lib/session";
 import { normalizeIpForRateLimit } from "@/lib/client-ip";
 import { requireTestDatabase } from "@/test/db";
 import { loginAction, logoutAction } from "./actions";
@@ -34,9 +34,16 @@ import { normalizeUsername } from "./validators";
 
 const mocks = vi.hoisted(() => {
   const jar = new Map<string, string>();
-  const state: { ip: string | null; failCookies: boolean } = {
+  const state: {
+    ip: string | null;
+    failCookies: boolean;
+    failCookieSet: boolean;
+    failCookieDelete: boolean;
+  } = {
     ip: "198.51.100.10",
     failCookies: false,
+    failCookieSet: false,
+    failCookieDelete: false,
   };
 
   return {
@@ -52,9 +59,17 @@ const mocks = vi.hoisted(() => {
         return value === undefined ? undefined : { name, value };
       },
       set(name: string, value: string) {
+        if (state.failCookieSet) {
+          throw new Error("cookie gagal disetel");
+        }
+
         jar.set(name, value);
       },
       delete(name: string) {
+        if (state.failCookieDelete) {
+          throw new Error("cookie gagal dihapus");
+        }
+
         jar.delete(name);
       },
     }),
@@ -91,6 +106,44 @@ const BLOCKED_MESSAGE =
 const INTERNAL_MESSAGE = "Terjadi kesalahan. Coba lagi.";
 const PASSWORD = "KataSandi123";
 const WRONG_PASSWORD = "SalahSekali123";
+
+async function createAuditFailureTrigger(
+  db: Database,
+  functionName: string,
+  action: string,
+  entityId: string,
+): Promise<void> {
+  await db.execute(
+    sql.raw(`
+      CREATE FUNCTION ${functionName}() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.action = '${action}' AND NEW.entity_id = '${entityId}' THEN
+          RAISE EXCEPTION 'forced audit failure';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql;
+    `),
+  );
+  await db.execute(
+    sql.raw(
+      `CREATE TRIGGER ${functionName} BEFORE INSERT ON audit_logs ` +
+        `FOR EACH ROW EXECUTE FUNCTION ${functionName}();`,
+    ),
+  );
+}
+
+async function dropAuditFailureTrigger(
+  db: Database,
+  functionName: string,
+): Promise<void> {
+  await db.execute(
+    sql.raw(`DROP TRIGGER IF EXISTS ${functionName} ON audit_logs;`),
+  );
+  await db.execute(
+    sql.raw(`DROP FUNCTION IF EXISTS ${functionName}();`),
+  );
+}
 
 describeWithDatabase("loginAction", () => {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
@@ -191,6 +244,8 @@ describeWithDatabase("loginAction", () => {
   beforeEach(async () => {
     mocks.jar.clear();
     mocks.state.failCookies = false;
+    mocks.state.failCookieSet = false;
+    mocks.state.failCookieDelete = false;
     mocks.state.ip = nextIp();
 
     await db.delete(auditLogs).where(eq(auditLogs.orgId, orgId));
@@ -199,7 +254,7 @@ describeWithDatabase("loginAction", () => {
       .where(inArray(sessions.userId, [userId, disabledUserId]));
     await db
       .update(users)
-      .set({ status: "active", lastLoginAt: null })
+      .set({ status: "active", lastLoginAt: null, archivedAt: null })
       .where(eq(users.id, userId));
     await db
       .update(users)
@@ -311,6 +366,85 @@ describeWithDatabase("loginAction", () => {
     expect(serialized).not.toContain(username);
     expect(serialized).not.toContain(disabledUsername);
     expect(serialized).not.toContain(address);
+  });
+
+  it("menolak pengguna terarsip dengan pesan generik", async () => {
+    await db
+      .update(users)
+      .set({ archivedAt: new Date() })
+      .where(eq(users.id, userId));
+
+    const result = await attemptLogin({ username, password: PASSWORD });
+
+    expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
+
+    const rows = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId));
+    expect(rows).toHaveLength(0);
+  });
+
+  it("tidak menyisakan sesi bila transaksi login gagal", async () => {
+    const functionName = `fail_login_audit_${suffix}`;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await createAuditFailureTrigger(
+      db,
+      functionName,
+      "auth.login.success",
+      userId,
+    );
+
+    try {
+      const result = await attemptLogin({ username, password: PASSWORD });
+
+      expect(result).toEqual({
+        ok: false,
+        error: INTERNAL_MESSAGE,
+        code: "INTERNAL",
+      });
+
+      const rows = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.userId, userId));
+      const [userRow] = await db
+        .select({ lastLoginAt: users.lastLoginAt })
+        .from(users)
+        .where(eq(users.id, userId));
+
+      expect(rows).toHaveLength(0);
+      expect(userRow.lastLoginAt).toBeNull();
+    } finally {
+      errorSpy.mockRestore();
+      await dropAuditFailureTrigger(db, functionName);
+    }
+  });
+
+  it("menghapus sesi dan mengembalikan INTERNAL bila cookie gagal diatur", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.state.failCookieSet = true;
+
+    try {
+      const result = await attemptLogin({ username, password: PASSWORD });
+
+      expect(result).toEqual({
+        ok: false,
+        error: INTERNAL_MESSAGE,
+        code: "INTERNAL",
+      });
+
+      const rows = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.userId, userId));
+
+      expect(rows).toHaveLength(0);
+      expect(mocks.jar.has(SESSION_COOKIE_NAME)).toBe(false);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("memberi pesan umum untuk username yang tidak valid", async () => {
@@ -464,6 +598,73 @@ describeWithDatabase("loginAction", () => {
       }
       errorSpy.mockRestore();
     }
+  });
+
+  it("logout menghapus sesi dan menulis audit dalam satu transaksi", async () => {
+    await createSession(userId);
+
+    const result = await logoutAction();
+
+    expect(result).toEqual({ ok: true });
+
+    const rows = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId));
+    const logs = await db
+      .select({ action: auditLogs.action, userId: auditLogs.userId })
+      .from(auditLogs)
+      .where(eq(auditLogs.orgId, orgId));
+    const logoutLog = logs.find((log) => log.action === "auth.logout");
+
+    expect(rows).toHaveLength(0);
+    expect(logoutLog?.userId).toBe(userId);
+    expect(mocks.jar.has(SESSION_COOKIE_NAME)).toBe(false);
+  });
+
+  it("tidak menghapus sesi bila audit logout gagal", async () => {
+    const functionName = `fail_logout_audit_${suffix}`;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await createSession(userId);
+    await createAuditFailureTrigger(db, functionName, "auth.logout", userId);
+
+    try {
+      const result = await logoutAction();
+
+      expect(result).toEqual({
+        ok: false,
+        error: INTERNAL_MESSAGE,
+        code: "INTERNAL",
+      });
+
+      const rows = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.userId, userId));
+
+      expect(rows).toHaveLength(1);
+      expect(mocks.jar.has(SESSION_COOKIE_NAME)).toBe(true);
+    } finally {
+      errorSpy.mockRestore();
+      await dropAuditFailureTrigger(db, functionName);
+    }
+  });
+
+  it("logout tetap berhasil bila cookie gagal dihapus", async () => {
+    await createSession(userId);
+    mocks.state.failCookieDelete = true;
+
+    const result = await logoutAction();
+
+    expect(result).toEqual({ ok: true });
+
+    const rows = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.userId, userId));
+
+    expect(rows).toHaveLength(0);
   });
 
   it("logoutAction menyembunyikan error internal", async () => {

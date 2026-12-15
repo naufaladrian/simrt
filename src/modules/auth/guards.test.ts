@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createDatabase,
@@ -9,7 +9,7 @@ import {
 import { requireTestDatabase } from "@/test/db";
 import { assertNotLastSuperAdmin, revokeUser } from "./guards";
 import { hashPassword } from "./password";
-import { organizations, roles, sessions, users } from "./schema";
+import { auditLogs, organizations, roles, sessions, users } from "./schema";
 
 const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -23,6 +23,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
   let secondAdminId: string;
   let disabledAdminId: string;
   let archivedRoleAdminId: string;
+  let archivedUserAdminId: string;
 
   beforeAll(async () => {
     connection = createDatabase(testDatabaseUrl as string);
@@ -87,6 +88,15 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
           passwordHash,
           status: "active",
         },
+        {
+          orgId,
+          roleId: activeRole.id,
+          username: `guard-user-archived-${suffix}`,
+          name: "Admin Terarsip",
+          passwordHash,
+          status: "active",
+          archivedAt: new Date(),
+        },
       ])
       .returning({ id: users.id });
 
@@ -94,9 +104,11 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
     secondAdminId = inserted[1].id;
     disabledAdminId = inserted[2].id;
     archivedRoleAdminId = inserted[3].id;
+    archivedUserAdminId = inserted[4].id;
   });
 
   afterAll(async () => {
+    await db.delete(auditLogs).where(eq(auditLogs.orgId, orgId));
     await db.delete(sessions).where(eq(sessions.orgId, orgId));
     await db.delete(users).where(eq(users.orgId, orgId));
     await db.delete(roles).where(eq(roles.orgId, orgId));
@@ -126,6 +138,11 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
     await expect(
       db.transaction((tx) =>
         assertNotLastSuperAdmin(tx, orgId, archivedRoleAdminId),
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      db.transaction((tx) =>
+        assertNotLastSuperAdmin(tx, orgId, archivedUserAdminId),
       ),
     ).resolves.toBeUndefined();
 
@@ -165,7 +182,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
     ]);
 
     await db.transaction((tx) =>
-      revokeUser(tx, orgId, target.id, { status: "disabled" }),
+      revokeUser(tx, orgId, target.id, firstAdminId, { status: "disabled" }),
     );
 
     const [userRow] = await db
@@ -176,9 +193,33 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
       .select({ id: sessions.id })
       .from(sessions)
       .where(eq(sessions.userId, target.id));
+    const [auditRow] = await db
+      .select({
+        userId: auditLogs.userId,
+        action: auditLogs.action,
+        module: auditLogs.module,
+        entityType: auditLogs.entityType,
+        entityId: auditLogs.entityId,
+      })
+      .from(auditLogs)
+      .where(
+        and(
+          eq(auditLogs.orgId, orgId),
+          eq(auditLogs.action, "user.revoked"),
+          eq(auditLogs.entityId, target.id),
+        ),
+      )
+      .limit(1);
 
     expect(userRow.status).toBe("disabled");
     expect(remainingSessions).toHaveLength(0);
+    expect(auditRow).toEqual({
+      userId: firstAdminId,
+      action: "user.revoked",
+      module: "pengaturan",
+      entityType: "user",
+      entityId: target.id,
+    });
   });
 
   it("revokeUser menolak admin terakhir", async () => {
@@ -193,7 +234,9 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
 
     await expect(
       db.transaction((tx) =>
-        revokeUser(tx, orgId, firstAdminId, { status: "disabled" }),
+        revokeUser(tx, orgId, firstAdminId, firstAdminId, {
+          status: "disabled",
+        }),
       ),
     ).rejects.toMatchObject({ code: "LAST_SUPER_ADMIN" });
 
@@ -221,10 +264,14 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
 
     const results = await Promise.allSettled([
       db.transaction((tx) =>
-        revokeUser(tx, orgId, firstAdminId, { status: "disabled" }),
+        revokeUser(tx, orgId, firstAdminId, firstAdminId, {
+          status: "disabled",
+        }),
       ),
       db.transaction((tx) =>
-        revokeUser(tx, orgId, secondAdminId, { status: "disabled" }),
+        revokeUser(tx, orgId, secondAdminId, firstAdminId, {
+          status: "disabled",
+        }),
       ),
     ]);
 

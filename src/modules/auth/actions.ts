@@ -8,9 +8,11 @@ import { auditLogs, users } from "@/db/schema";
 import { getClientIp, normalizeIpForRateLimit } from "@/lib/client-ip";
 import type { ActionResult } from "@/lib/errors";
 import {
-  createSession,
-  destroySession,
+  clearSessionCookie,
+  deleteSessionByToken,
   getSession,
+  getSessionToken,
+  insertSession,
   setSessionCookie,
 } from "@/lib/session";
 import { hashPassword, verifyPassword } from "./password";
@@ -25,6 +27,10 @@ const LOGIN_FAILURE_MESSAGE = "Username atau password salah";
 const TOO_MANY_ATTEMPTS_MESSAGE =
   "Terlalu banyak percobaan. Coba lagi beberapa menit lagi.";
 const INTERNAL_ERROR_MESSAGE = "Terjadi kesalahan. Coba lagi.";
+
+// Hanya kode SQLSTATE dan errno Node yang aman dicatat; kode bebas diabaikan.
+const SQLSTATE_CODE_PATTERN = /^[0-9A-Z]{5}$/;
+const NODE_ERRNO_CODE_PATTERN = /^E[A-Z0-9_]{2,30}$/;
 
 const FIFTEEN_MINUTES = 15 * 60 * 1000;
 const SIXTY_MINUTES = 60 * 60 * 1000;
@@ -81,14 +87,25 @@ async function getRequestIp(): Promise<string | null> {
   return getClientIp(await headers());
 }
 
+function safeErrorCode(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  return SQLSTATE_CODE_PATTERN.test(value) ||
+    NODE_ERRNO_CODE_PATTERN.test(value)
+    ? value
+    : null;
+}
+
 function logActionError(action: string, error: unknown): void {
   const name = error instanceof Error ? error.name : "UnknownError";
   const rawCode =
     typeof error === "object" && error !== null
       ? (error as { code?: unknown }).code
       : undefined;
-  const suffix =
-    typeof rawCode === "string" && rawCode.length > 0 ? ` (${rawCode})` : "";
+  const code = safeErrorCode(rawCode);
+  const suffix = code ? ` (${code})` : "";
 
   console.error(`${action} gagal:`, `${name}${suffix}`);
 }
@@ -137,6 +154,7 @@ export async function loginAction(input: {
         orgId: users.orgId,
         passwordHash: users.passwordHash,
         status: users.status,
+        archivedAt: users.archivedAt,
         mustChangePassword: users.mustChangePassword,
       })
       .from(users)
@@ -153,7 +171,12 @@ export async function loginAction(input: {
       await verifyPassword(await dummyPasswordHash, password);
     }
 
-    if (!user || !passwordMatches || user.status !== "active") {
+    if (
+      !user ||
+      !passwordMatches ||
+      user.status !== "active" ||
+      user.archivedAt !== null
+    ) {
       // audit_logs mewajibkan org_id, jadi hanya dicatat bila pengguna ditemukan.
       if (user) {
         await db.insert(auditLogs).values({
@@ -172,20 +195,46 @@ export async function loginAction(input: {
 
     // Hanya pasangan username+IP yang direset; pembatas IP dan username tetap.
     await resetRateLimit(combinedKey);
-    await createSession(user.id);
-    await db
-      .update(users)
-      .set({ lastLoginAt: new Date() })
-      .where(eq(users.id, user.id));
-    await db.insert(auditLogs).values({
-      orgId: user.orgId,
-      userId: user.id,
-      action: "auth.login.success",
-      module: "auth",
-      entityType: "user",
-      entityId: user.id,
-      metadata: {},
+
+    const session = await db.transaction(async (tx) => {
+      const inserted = await insertSession(tx, user.id, user.orgId);
+
+      await tx
+        .update(users)
+        .set({ lastLoginAt: new Date() })
+        .where(eq(users.id, user.id));
+
+      await tx.insert(auditLogs).values({
+        orgId: user.orgId,
+        userId: user.id,
+        action: "auth.login.success",
+        module: "auth",
+        entityType: "user",
+        entityId: user.id,
+        metadata: {},
+      });
+
+      return inserted;
     });
+
+    try {
+      await setSessionCookie(session.token, session.expiresAt);
+    } catch (error) {
+      logActionError("loginAction.setSessionCookie", error);
+
+      // Cookie gagal diatur: sesi yang sudah commit tidak boleh tertinggal.
+      try {
+        await deleteSessionByToken(session.token);
+      } catch (cleanupError) {
+        logActionError("loginAction.cleanupSession", cleanupError);
+      }
+
+      return {
+        ok: false,
+        error: INTERNAL_ERROR_MESSAGE,
+        code: "INTERNAL",
+      };
+    }
 
     return { ok: true, data: { mustChangePassword: user.mustChangePassword } };
   } catch (error) {
@@ -205,19 +254,30 @@ export type LogoutResult =
 export async function logoutAction(): Promise<LogoutResult> {
   try {
     const session = await getSession();
+    const token = await getSessionToken();
 
-    await destroySession();
+    if (token) {
+      await getDb().transaction(async (tx) => {
+        await deleteSessionByToken(token, tx);
 
-    if (session) {
-      await getDb().insert(auditLogs).values({
-        orgId: session.user.orgId,
-        userId: session.user.id,
-        action: "auth.logout",
-        module: "auth",
-        entityType: "user",
-        entityId: session.user.id,
-        metadata: {},
+        if (session) {
+          await tx.insert(auditLogs).values({
+            orgId: session.user.orgId,
+            userId: session.user.id,
+            action: "auth.logout",
+            module: "auth",
+            entityType: "user",
+            entityId: session.user.id,
+            metadata: {},
+          });
+        }
       });
+    }
+
+    try {
+      await clearSessionCookie();
+    } catch {
+      // Sesi di database sudah tidak berlaku; kegagalan cookie diabaikan.
     }
 
     return { ok: true };
@@ -309,6 +369,17 @@ export async function registerOrganizationAction(
       );
     } catch (error) {
       logActionError("registerOrganizationAction.setSessionCookie", error);
+
+      // Cookie gagal diatur; hapus sesi yang sudah commit sebagai upaya terbaik.
+      try {
+        await deleteSessionByToken(result.data.sessionToken);
+      } catch (cleanupError) {
+        logActionError(
+          "registerOrganizationAction.cleanupSession",
+          cleanupError,
+        );
+      }
+
       return {
         ok: true,
         data: { slug: result.data.slug, sessionStarted: false },

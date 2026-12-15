@@ -4,8 +4,12 @@ const mocks = vi.hoisted(() => ({
   headers: vi.fn(),
   cookies: vi.fn(),
   getSession: vi.fn(),
+  getSessionToken: vi.fn(),
   createSession: vi.fn(),
   destroySession: vi.fn(),
+  insertSession: vi.fn(),
+  deleteSessionByToken: vi.fn(),
+  clearSessionCookie: vi.fn(),
   setSessionCookie: vi.fn(),
   registerOrganization: vi.fn(),
   consumeAttempt: vi.fn(),
@@ -20,8 +24,12 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/session", () => ({
   getSession: mocks.getSession,
+  getSessionToken: mocks.getSessionToken,
   createSession: mocks.createSession,
   destroySession: mocks.destroySession,
+  insertSession: mocks.insertSession,
+  deleteSessionByToken: mocks.deleteSessionByToken,
+  clearSessionCookie: mocks.clearSessionCookie,
   setSessionCookie: mocks.setSessionCookie,
 }));
 vi.mock("./register", async (importOriginal) => {
@@ -204,7 +212,47 @@ describe("guarded server actions", () => {
         data: { slug: "rt-01", sessionStarted: false },
       });
       expect(mocks.setSessionCookie).toHaveBeenCalledOnce();
+      expect(mocks.deleteSessionByToken).toHaveBeenCalledWith("token-rahasia");
       expect(mocks.createSession).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("logActionError mencatat kode SQLSTATE", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = Object.assign(new Error("gagal"), { code: "23505" });
+
+    mocks.headers.mockRejectedValue(error);
+
+    try {
+      await loginAction({
+        username: "pengguna-uji",
+        password: "KataSandi123",
+      });
+
+      const logged = errorSpy.mock.calls.flat().join(" ");
+      expect(logged).toContain("23505");
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("logActionError mengabaikan kode berformat bebas", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const freeFormCode = "bebas-sekali-123";
+    const error = Object.assign(new Error("gagal"), { code: freeFormCode });
+
+    mocks.headers.mockRejectedValue(error);
+
+    try {
+      await loginAction({
+        username: "pengguna-uji",
+        password: "KataSandi123",
+      });
+
+      const logged = errorSpy.mock.calls.flat().join(" ");
+      expect(logged).not.toContain(freeFormCode);
     } finally {
       errorSpy.mockRestore();
     }

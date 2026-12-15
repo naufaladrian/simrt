@@ -108,7 +108,7 @@ describeWithDatabase("sesi", () => {
     await db.delete(sessions).where(eq(sessions.userId, userId));
     await db
       .update(users)
-      .set({ status: "active", passwordChangedAt: null })
+      .set({ status: "active", passwordChangedAt: null, archivedAt: null })
       .where(eq(users.id, userId));
   });
 
@@ -141,6 +141,15 @@ describeWithDatabase("sesi", () => {
       name: "Pengguna Uji",
       mustChangePassword: false,
     });
+
+    const [row] = await db
+      .select({ createdAt: sessions.createdAt, expiresAt: sessions.expiresAt })
+      .from(sessions)
+      .where(eq(sessions.userId, userId))
+      .limit(1);
+    expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(
+      30 * 24 * 60 * 60 * 1000,
+    );
   });
 
   it("hanya menyimpan digest SHA-256 token, bukan token mentah", async () => {
@@ -170,15 +179,15 @@ describeWithDatabase("sesi", () => {
     expect(await getSession()).toBeNull();
   });
 
-  it("memperpanjang sesi yang tersisa kurang dari 7 hari", async () => {
+  it("tidak memperpanjang sesi saat getSession dipanggil", async () => {
     await createSession(userId);
     const token = mocks.jar.get(SESSION_COOKIE_NAME) as string;
     const sessionId = hashToken(token);
-    const almostExpired = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000);
+    const fixedExpiry = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000);
 
     await db
       .update(sessions)
-      .set({ expiresAt: almostExpired })
+      .set({ expiresAt: fixedExpiry })
       .where(eq(sessions.id, sessionId));
 
     expect(await getSession()).not.toBeNull();
@@ -188,9 +197,9 @@ describeWithDatabase("sesi", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
 
-    expect(row.expiresAt.getTime()).toBeGreaterThan(
-      Date.now() + 13 * 24 * 60 * 60 * 1000,
-    );
+    expect(
+      Math.abs(row.expiresAt.getTime() - fixedExpiry.getTime()),
+    ).toBeLessThan(1_000);
   });
 
   it("menghapus sesi saat destroySession dipanggil", async () => {
@@ -250,6 +259,17 @@ describeWithDatabase("sesi", () => {
     expect(await getSession()).toBeNull();
   });
 
+  it("menolak sesi milik pengguna terarsip", async () => {
+    await createSession(userId);
+
+    await db
+      .update(users)
+      .set({ archivedAt: new Date() })
+      .where(eq(users.id, userId));
+
+    expect(await getSession()).toBeNull();
+  });
+
   it("menolak sesi yang dibuat sebelum password diubah", async () => {
     await createSession(userId);
     const token = mocks.jar.get(SESSION_COOKIE_NAME) as string;
@@ -267,7 +287,7 @@ describeWithDatabase("sesi", () => {
     expect(await getSession()).toBeNull();
   });
 
-  it("menolak sesi yang melewati umur absolut walau baru diperpanjang", async () => {
+  it("menolak sesi yang melewati batas umur absolut", async () => {
     await createSession(userId);
     const token = mocks.jar.get(SESSION_COOKIE_NAME) as string;
     const sessionId = hashToken(token);

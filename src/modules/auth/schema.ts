@@ -23,6 +23,11 @@ export const permissionModule = pgEnum("permission_module", permissionModules);
 export const permissionAction = pgEnum("permission_action", permissionActions);
 export const userStatus = pgEnum("user_status", ["active", "disabled"]);
 
+// Nama constraint unik dipakai untuk membedakan bentrok slug dan username.
+export const ORGANIZATION_SLUG_UNIQUE_CONSTRAINT =
+  "organizations_slug_unique";
+export const USER_USERNAME_UNIQUE_CONSTRAINT = "users_username_unique";
+
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
