@@ -1,9 +1,17 @@
+import type { ReactNode } from "react";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { AppHeader } from "@/components/layout/app-header";
 import { Sidebar } from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
+import { requireSession } from "@/lib/session";
+import { getSessionGroupName } from "@/modules/auth/queries";
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+export const instant = false;
+
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  const session = await requireSession();
+  const groupName = await getSessionGroupName(session);
+
   return (
     <ToastProvider>
       <div className="min-h-dvh">
@@ -14,7 +22,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <Sidebar />
 
         <div className="lg:pl-64">
-          <AppHeader />
+          <AppHeader groupName={groupName} />
           <main
             id="konten-utama"
             tabIndex={-1}

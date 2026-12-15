@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/components/ui/cn";
+import { LogoutForm } from "@/modules/auth/components/logout-form";
 import { ChevronRightIcon, MenuIcon } from "./icons";
 import {
   NAV_ITEMS,
@@ -100,11 +101,7 @@ export function BottomNav() {
         onClose={() => setMenuOpen(false)}
         title="Menu"
         description="Pilih halaman area pengurus yang ingin dibuka."
-        footer={
-          <p className="text-xs text-neutral-500">
-            Tekan Esc atau ketuk di luar panel untuk menutup.
-          </p>
-        }
+        footer={<LogoutForm />}
       >
         <nav aria-label="Menu lengkap">
           <ul className="space-y-1">

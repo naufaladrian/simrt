@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { cn } from "@/components/ui/cn";
+import { LogoutForm } from "@/modules/auth/components/logout-form";
 import { NAV_ITEMS, isNavItemActive } from "./nav-items";
 
 export function Sidebar() {
@@ -67,6 +68,9 @@ export function Sidebar() {
         <p className="mt-1 text-xs leading-5 text-neutral-500">
           Data warga bersifat sensitif. Akses disesuaikan dengan peran Anda.
         </p>
+        <div className="mt-3">
+          <LogoutForm />
+        </div>
       </div>
     </aside>
   );
