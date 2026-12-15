@@ -2,43 +2,67 @@ import "server-only";
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
-import { auditLogs, roles, sessions, users } from "./schema";
+import { groupScoped, scoped } from "@/lib/scope";
+import type { SessionUser } from "@/lib/session";
+import { auditLogs, groups, roles, sessions, users } from "./schema";
+
+type ActorScope = Pick<SessionUser, "orgId" | "groupId">;
 
 export class LastSuperAdminError extends Error {
   readonly code = "LAST_SUPER_ADMIN" as const;
 
   constructor() {
-    super("Organisasi harus memiliki minimal satu Super Admin aktif.");
+    super("Kelompok harus memiliki minimal satu Super Admin aktif.");
     this.name = "LastSuperAdminError";
   }
 }
 
 /**
- * Mencegah organisasi kehilangan seluruh Super Admin aktif. Dipanggil sebelum
+ * Mencegah kelompok kehilangan seluruh Super Admin aktif. Dipanggil sebelum
  * mengubah peran, menonaktifkan, atau mengarsipkan pengguna.
  */
 export async function assertNotLastSuperAdmin(
   tx: DbTransaction,
-  orgId: string,
+  { orgId, groupId }: ActorScope,
   userId: string,
 ): Promise<void> {
+  const scope = groupScoped(orgId, groupId);
+
+  // Kunci kelompok sebelum membaca admin agar perubahan paralel dinilai berurutan.
+  await tx.select({ id: groups.id })
+    .from(groups)
+    .where(scoped(orgId).where(groups, eq(groups.id, groupId)))
+    .for("no key update");
+
+  const [target] = await tx.select({ id: users.id })
+    .from(users)
+    .where(scope.where(users, eq(users.id, userId)))
+    .for("no key update");
+
+  if (!target) {
+    throw new Error("Pengguna tidak ditemukan.");
+  }
+
   const activeAdmins = await tx
     .select({ id: users.id })
     .from(users)
     .innerJoin(
       roles,
-      and(eq(roles.id, users.roleId), eq(roles.orgId, users.orgId)),
+      and(
+        eq(roles.id, users.roleId),
+        eq(roles.orgId, users.orgId),
+        eq(roles.groupId, users.groupId),
+      ),
     )
     .where(
-      and(
-        eq(users.orgId, orgId),
+      scope.where(
+        users,
         eq(users.status, "active"),
         isNull(users.archivedAt),
         eq(roles.isDefaultAdmin, true),
         isNull(roles.archivedAt),
       ),
-    )
-    .for("update");
+    );
 
   const isTargetActiveAdmin = activeAdmins.some((row) => row.id === userId);
 
@@ -53,25 +77,25 @@ export async function assertNotLastSuperAdmin(
 
 export async function revokeUser(
   tx: DbTransaction,
-  orgId: string,
+  actor: ActorScope & Pick<SessionUser, "id">,
   userId: string,
-  actorUserId: string,
   options: { status: "disabled" },
 ): Promise<void> {
-  await assertNotLastSuperAdmin(tx, orgId, userId);
+  const { orgId, groupId } = actor;
+  await assertNotLastSuperAdmin(tx, actor, userId);
 
   await tx
     .update(users)
     .set({ status: options.status })
-    .where(and(eq(users.orgId, orgId), eq(users.id, userId)));
+    .where(groupScoped(orgId, groupId).where(users, eq(users.id, userId)));
 
   await tx
     .delete(sessions)
-    .where(and(eq(sessions.orgId, orgId), eq(sessions.userId, userId)));
+    .where(scoped(orgId).where(sessions, eq(sessions.userId, userId)));
 
   await tx.insert(auditLogs).values({
     orgId,
-    userId: actorUserId,
+    userId: actor.id,
     action: "user.revoked",
     module: "pengaturan",
     entityType: "user",

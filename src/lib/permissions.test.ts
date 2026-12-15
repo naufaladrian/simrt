@@ -8,7 +8,7 @@ import {
   type DatabaseConnection,
 } from "@/db/client";
 import { getDefaultRoles } from "@/modules/auth/default-roles";
-import { organizations, rolePermissions, roles } from "@/modules/auth/schema";
+import { groups, organizations, rolePermissions, roles } from "@/modules/auth/schema";
 import { requireTestDatabase } from "@/test/db";
 import {
   can,
@@ -115,8 +115,10 @@ describeWithDatabase("loadPermissions", () => {
   let db: Database;
   let orgAId: string;
   let orgBId: string;
+  let groupAId: string;
   let roleAId: string;
   let roleBId: string;
+  let otherGroupRoleId: string;
   let archivedRoleId: string;
 
   beforeAll(async () => {
@@ -133,23 +135,32 @@ describeWithDatabase("loadPermissions", () => {
       .returning({ id: organizations.id });
     orgAId = orgA.id;
     orgBId = orgB.id;
+    const [groupA, groupB, groupIbu] = await db.insert(groups).values([
+      { orgId: orgAId, type: "bapak", name: "Bapak-bapak" },
+      { orgId: orgBId, type: "bapak", name: "Bapak-bapak" },
+      { orgId: orgAId, type: "ibu", name: "Ibu-ibu" },
+    ]).returning({ id: groups.id });
 
-    const [roleA, roleB, archived] = await db
+    groupAId = groupA.id;
+
+    const [roleA, roleB, archived, otherGroupRole] = await db
       .insert(roles)
       .values([
-        { orgId: orgAId, name: `Peran A ${suffix}` },
-        { orgId: orgBId, name: `Peran B ${suffix}` },
-        { orgId: orgAId, name: `Peran Arsip ${suffix}`, archivedAt: new Date() },
+        { orgId: orgAId, groupId: groupA.id, name: `Peran A ${suffix}` },
+        { orgId: orgBId, groupId: groupB.id, name: `Peran B ${suffix}` },
+        { orgId: orgAId, groupId: groupA.id, name: `Peran Arsip ${suffix}`, archivedAt: new Date() },
+        { orgId: orgAId, groupId: groupIbu.id, name: "Super Admin", isDefaultAdmin: true },
       ])
       .returning({ id: roles.id });
     roleAId = roleA.id;
     roleBId = roleB.id;
     archivedRoleId = archived.id;
+    otherGroupRoleId = otherGroupRole.id;
 
     await db.insert(rolePermissions).values([
-      { orgId: orgAId, roleId: roleAId, module: "warga", action: "lihat" },
-      { orgId: orgBId, roleId: roleBId, module: "warga", action: "tambah" },
-      { orgId: orgAId, roleId: archivedRoleId, module: "warga", action: "lihat" },
+      { orgId: orgAId, groupId: groupA.id, roleId: roleAId, module: "warga", action: "lihat" },
+      { orgId: orgBId, groupId: groupB.id, roleId: roleBId, module: "warga", action: "tambah" },
+      { orgId: orgAId, groupId: groupA.id, roleId: archivedRoleId, module: "warga", action: "lihat" },
     ]);
   });
 
@@ -158,6 +169,8 @@ describeWithDatabase("loadPermissions", () => {
     await db.delete(rolePermissions).where(eq(rolePermissions.orgId, orgBId));
     await db.delete(roles).where(eq(roles.orgId, orgAId));
     await db.delete(roles).where(eq(roles.orgId, orgBId));
+    await db.delete(groups).where(eq(groups.orgId, orgAId));
+    await db.delete(groups).where(eq(groups.orgId, orgBId));
     await db.delete(organizations).where(eq(organizations.id, orgAId));
     await db.delete(organizations).where(eq(organizations.id, orgBId));
     setDatabaseForTests(undefined);
@@ -165,17 +178,20 @@ describeWithDatabase("loadPermissions", () => {
   });
 
   it("mengembalikan izin kosong untuk peran diarsipkan atau milik organisasi lain", async () => {
-    await expect(loadPermissions(orgAId, archivedRoleId)).resolves.toEqual({
+    await expect(loadPermissions(orgAId, groupAId, archivedRoleId)).resolves.toEqual({
       isDefaultAdmin: false,
       modules: {},
     });
 
-    await expect(loadPermissions(orgAId, roleBId)).resolves.toEqual({
+    await expect(loadPermissions(orgAId, groupAId, roleBId)).resolves.toEqual({
       isDefaultAdmin: false,
       modules: {},
     });
 
-    const own = await loadPermissions(orgAId, roleAId);
+    const otherGroup = await loadPermissions(orgAId, groupAId, otherGroupRoleId);
+    expect(can(otherGroup, "warga", "lihat")).toBe(false);
+
+    const own = await loadPermissions(orgAId, groupAId, roleAId);
     expect(own.isDefaultAdmin).toBe(false);
     expect(own.modules.warga?.has("lihat")).toBe(true);
   });

@@ -9,7 +9,7 @@ import {
   type DatabaseConnection,
 } from "@/db/client";
 import { requireTestDatabase } from "@/test/db";
-import { auditLogs, organizations, roles, users } from "@/modules/auth/schema";
+import { auditLogs, groups, organizations, roles, users } from "@/modules/auth/schema";
 import { secureAction } from "./action";
 import type { PermissionAction, Permissions } from "./permissions";
 import type { Session } from "./session";
@@ -44,6 +44,7 @@ const baseSession: Session = {
   user: {
     id: "user-uji",
     orgId: "org-uji",
+    groupId: "group-uji",
     roleId: "role-uji",
     username: "uji",
     name: "Pengguna Uji",
@@ -267,15 +268,19 @@ itWithDatabase(
         rw: "001",
       })
       .returning({ id: organizations.id });
+    const [group] = await db.insert(groups)
+      .values({ orgId: org.id, type: "bapak", name: "Bapak-bapak" })
+      .returning({ id: groups.id });
     const [role] = await db
       .insert(roles)
-      .values({ orgId: org.id, name: `Peran Uji ${suffix}` })
+      .values({ orgId: org.id, groupId: group.id, name: `Peran Uji ${suffix}` })
       .returning({ id: roles.id });
     const username = `uji-action-${suffix}`;
     const [user] = await db
       .insert(users)
       .values({
         orgId: org.id,
+        groupId: group.id,
         roleId: role.id,
         username,
         name: "Pengguna Uji",
@@ -320,7 +325,7 @@ itWithDatabase(
         }): Promise<{ id: string }> => {
           const [created] = await tx
             .insert(roles)
-            .values({ orgId, name: input.name })
+            .values({ orgId, groupId: group.id, name: input.name })
             .returning({ id: roles.id });
 
           expect(created.id).toBeTruthy();
@@ -349,6 +354,7 @@ itWithDatabase(
       await db.delete(auditLogs).where(eq(auditLogs.orgId, org.id));
       await db.delete(users).where(eq(users.id, user.id));
       await db.delete(roles).where(eq(roles.orgId, org.id));
+      await db.delete(groups).where(eq(groups.orgId, org.id));
       await db.delete(organizations).where(eq(organizations.id, org.id));
     }
   },
@@ -367,15 +373,19 @@ itWithDatabase(
         rw: "001",
       })
       .returning({ id: organizations.id });
+    const [group] = await db.insert(groups)
+      .values({ orgId: org.id, type: "bapak", name: "Bapak-bapak" })
+      .returning({ id: groups.id });
     const [role] = await db
       .insert(roles)
-      .values({ orgId: org.id, name: `Peran Uji ${suffix}` })
+      .values({ orgId: org.id, groupId: group.id, name: `Peran Uji ${suffix}` })
       .returning({ id: roles.id });
     const username = `uji-audit-${suffix}`;
     const [user] = await db
       .insert(users)
       .values({
         orgId: org.id,
+        groupId: group.id,
         roleId: role.id,
         username,
         name: "Pengguna Uji",
@@ -440,7 +450,7 @@ itWithDatabase(
         }): Promise<{ id: string }> => {
           const [created] = await tx
             .insert(roles)
-            .values({ orgId, name: input.name })
+            .values({ orgId, groupId: group.id, name: input.name })
             .returning({ id: roles.id });
           return { id: created.id };
         },
@@ -483,6 +493,7 @@ itWithDatabase(
       await db.delete(auditLogs).where(eq(auditLogs.orgId, org.id));
       await db.delete(users).where(eq(users.id, user.id));
       await db.delete(roles).where(eq(roles.orgId, org.id));
+      await db.delete(groups).where(eq(groups.orgId, org.id));
       await db.delete(organizations).where(eq(organizations.id, org.id));
     }
   },

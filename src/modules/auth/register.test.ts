@@ -141,11 +141,18 @@ describeWithDatabase("registerOrganization", () => {
     await connection.pool.end();
   });
 
-  it("membuat organisasi, dua kelompok, lima peran, izin, admin, dan audit secara atomik", async () => {
-    const username = `admin-org-${suffix}`;
-    const orgName = `RT Register ${suffix}`;
+  it.each([
+    { inputGroup: {}, expectedGroup: "bapak" },
+    { inputGroup: { groupType: "ibu" }, expectedGroup: "ibu" },
+  ])("membuat peran kedua kelompok dan admin kelompok $expectedGroup", async ({
+    inputGroup,
+    expectedGroup,
+  }) => {
+    const username = `admin-org-${expectedGroup}-${suffix}`;
+    const orgName = `RT Register ${expectedGroup} ${suffix}`;
     const result = await registerOrganization({
       orgName,
+      ...inputGroup,
       rt: "001",
       rw: "002",
       kelurahan: "Kelurahan Uji",
@@ -172,11 +179,11 @@ describeWithDatabase("registerOrganization", () => {
     expect(org.kelurahanDesa).toBe("Kelurahan Uji");
 
     const groupRows = await db
-      .select({ type: groups.type, name: groups.name })
+      .select({ id: groups.id, type: groups.type, name: groups.name })
       .from(groups)
       .where(scoped(org.id).where(groups))
       .orderBy(groups.type);
-    expect(groupRows).toEqual([
+    expect(groupRows.map(({ type, name }) => ({ type, name }))).toEqual([
       { type: "bapak", name: "Bapak-bapak" },
       { type: "ibu", name: "Ibu-ibu" },
     ]);
@@ -185,25 +192,25 @@ describeWithDatabase("registerOrganization", () => {
       .select()
       .from(roles)
       .where(eq(roles.orgId, org.id));
-    expect(roleRows).toHaveLength(5);
-    expect(roleRows.map((role) => role.name).sort()).toEqual(
-      getDefaultRoles()
-        .map((role) => role.name)
-        .sort(),
-    );
-    expect(
-      roleRows.filter((role) => role.isDefaultAdmin).map((role) => role.name),
-    ).toEqual(["Super Admin"]);
-
-    const expectedPermissionCount = getDefaultRoles().reduce(
-      (total, role) => total + role.permissions.length,
-      0,
-    );
     const permissionRows = await db
-      .select({ id: rolePermissions.id })
+      .select()
       .from(rolePermissions)
       .where(eq(rolePermissions.orgId, org.id));
-    expect(permissionRows).toHaveLength(expectedPermissionCount);
+
+    const defaultRoles = getDefaultRoles();
+    for (const group of groupRows) {
+      const groupRoles = roleRows.filter((role) => role.groupId === group.id);
+      expect(groupRoles).toHaveLength(defaultRoles.length);
+      for (const expectedRole of defaultRoles) {
+        const role = groupRoles.find((row) => row.name === expectedRole.name);
+        expect(role?.isDefaultAdmin).toBe(expectedRole.isDefaultAdmin);
+        const permissions = permissionRows
+          .filter((permission) => permission.groupId === group.id && permission.roleId === role?.id)
+          .map(({ module, action }) => ({ module, action }));
+        expect(permissions).toHaveLength(expectedRole.permissions.length);
+        expect(permissions).toEqual(expect.arrayContaining(expectedRole.permissions));
+      }
+    }
 
     const userRows = await db
       .select()
@@ -211,8 +218,12 @@ describeWithDatabase("registerOrganization", () => {
       .where(eq(users.orgId, org.id));
     expect(userRows).toHaveLength(1);
 
-    const adminRole = roleRows.find((role) => role.isDefaultAdmin);
+    const adminGroup = groupRows.find((group) => group.type === expectedGroup);
+    const adminRole = roleRows.find(
+      (role) => role.isDefaultAdmin && role.groupId === adminGroup?.id,
+    );
     expect(adminRole).toBeDefined();
+    expect(userRows[0].groupId).toBe(adminGroup?.id);
     expect(userRows[0].roleId).toBe(adminRole?.id);
     expect(userRows[0].status).toBe("active");
     expect(userRows[0].username).toBe(username);

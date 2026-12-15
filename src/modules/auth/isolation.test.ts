@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   setDatabaseForTests,
   type Database,
   type DatabaseConnection,
 } from "@/db";
 import { createDatabase } from "@/db/client";
-import { scoped } from "@/lib/scope";
+import { z } from "zod";
+import { secureAction } from "@/lib/action";
+import { groupScoped, scoped } from "@/lib/scope";
+import { insertSession } from "@/lib/session";
 import { requireTestDatabase } from "@/test/db";
 import { registerOrganization } from "./register";
 import {
@@ -19,6 +22,13 @@ import {
   sessions,
   users,
 } from "./schema";
+
+const cookie = vi.hoisted(() => ({ value: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: () => cookie.value ? { value: cookie.value } : undefined,
+  }),
+}));
 
 const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -33,6 +43,7 @@ describeWithDatabase("isolasi organisasi", () => {
   let orgBId: string;
   let adminAId: string;
   let adminBId: string;
+  let adminASession: string;
 
   beforeAll(async () => {
     connection = createDatabase(testDatabaseUrl as string);
@@ -71,6 +82,7 @@ describeWithDatabase("isolasi organisasi", () => {
     orgBId = second.data.orgId;
     adminAId = first.data.adminUserId;
     adminBId = second.data.adminUserId;
+    adminASession = first.data.sessionToken;
   });
 
   afterAll(async () => {
@@ -149,7 +161,10 @@ describeWithDatabase("isolasi organisasi", () => {
 
   it("values tidak bisa dipaksa menulis ke organisasi lain", async () => {
     const roleName = `Peran Curang ${suffix}`;
+    const [group] = await db.select({ id: groups.id }).from(groups)
+      .where(scoped(orgAId).where(groups, eq(groups.type, "bapak")));
     const values = scoped(orgAId).values(roles, {
+      groupId: group.id,
       orgId: orgBId,
       name: roleName,
     });
@@ -173,4 +188,84 @@ describeWithDatabase("isolasi organisasi", () => {
       .where(and(eq(roles.orgId, orgBId), eq(roles.name, roleName)));
     expect(leaked).toHaveLength(0);
   });
+
+  it("membatasi baca, ubah, dan tambah melalui secureAction ke kelompok akun", async () => {
+    const [bapak, ibu] = await db.select({ id: groups.id }).from(groups)
+      .where(scoped(orgAId).where(groups)).orderBy(groups.type);
+    const [sekretaris] = await db.select({ id: roles.id }).from(roles)
+      .where(groupScoped(orgAId, ibu.id).where(roles, eq(roles.name, "Sekretaris")));
+    const [ibuUser] = await db.insert(users).values(
+      groupScoped(orgAId, ibu.id).values(users, {
+        roleId: sekretaris.id,
+        name: "Sekretaris Ibu",
+        username: `iso-ibu-${suffix}`,
+        passwordHash: "hash-fiktif",
+      }),
+    ).returning({ id: users.id });
+    const ibuSession = await insertSession(db, ibuUser.id, orgAId);
+
+    const targetSchema = z.object({ id: z.uuid() });
+    const read = secureAction({
+      kind: "read",
+      module: "warga",
+      action: "lihat",
+      schema: targetSchema,
+      handler: ({ db, orgId, groupId, input }) => db.select({ id: users.id })
+        .from(users)
+        .where(groupScoped(orgId, groupId).where(users, eq(users.id, input.id))),
+    });
+    const rename = secureAction({
+      kind: "write",
+      module: "warga",
+      action: "ubah",
+      schema: targetSchema,
+      audit: {
+        action: "uji.ubah",
+        entityType: "user",
+        entityId: (rows: { id: string }[]) => rows[0]?.id ?? "tidak-ditemukan",
+      },
+      handler: ({ db, orgId, groupId, input }) => db.update(users)
+        .set({ name: "Nama Baru" })
+        .where(groupScoped(orgId, groupId).where(users, eq(users.id, input.id)))
+        .returning({ id: users.id }),
+    });
+    const create = secureAction({
+      kind: "write",
+      module: "pengaturan",
+      action: "tambah",
+      schema: z.object({ name: z.string(), orgId: z.uuid(), groupId: z.uuid() }),
+      audit: {
+        action: "uji.tambah",
+        entityType: "role",
+        entityId: (row: { id: string }) => row.id,
+      },
+      handler: async ({ db, orgId, groupId, input }) => {
+        const [row] = await db.insert(roles).values(groupScoped(orgId, groupId).values(roles, input))
+          .returning({ id: roles.id, orgId: roles.orgId, groupId: roles.groupId });
+        return row;
+      },
+    });
+
+    for (const [token, ownId, otherId] of [
+      [adminASession, adminAId, ibuUser.id],
+      [ibuSession.token, ibuUser.id, adminAId],
+    ]) {
+      cookie.value = token;
+      await expect(read({ id: ownId })).resolves.toEqual({ ok: true, data: [{ id: ownId }] });
+      await expect(rename({ id: ownId })).resolves.toEqual({ ok: true, data: [{ id: ownId }] });
+      for (const foreignId of [otherId, adminBId]) {
+        await expect(read({ id: foreignId })).resolves.toEqual({ ok: true, data: [] });
+        await expect(rename({ id: foreignId })).resolves.toEqual({ ok: true, data: [] });
+      }
+    }
+
+    const clientInput = { name: "Peran Cakupan", orgId: orgBId, groupId: ibu.id };
+    await expect(create(clientInput)).resolves.toMatchObject({ ok: false, code: "FORBIDDEN" });
+    cookie.value = adminASession;
+    await expect(create(clientInput)).resolves.toMatchObject({
+      ok: true,
+      data: { orgId: orgAId, groupId: bapak.id },
+    });
+  });
+
 });

@@ -15,7 +15,7 @@ import {
   getSession,
   SESSION_COOKIE_NAME,
 } from "@/lib/session";
-import { organizations, roles, sessions, users } from "@/modules/auth/schema";
+import { groups, organizations, roles, sessions, users } from "@/modules/auth/schema";
 
 const mocks = vi.hoisted(() => {
   const jar = new Map<string, string>();
@@ -64,6 +64,7 @@ describeWithDatabase("sesi", () => {
   let connection: DatabaseConnection;
   let db: Database;
   let orgId: string;
+  let groupId: string;
   let roleId: string;
   let userId: string;
 
@@ -82,10 +83,14 @@ describeWithDatabase("sesi", () => {
       })
       .returning({ id: organizations.id });
     orgId = org.id;
+    const [group] = await db.insert(groups)
+      .values({ orgId, type: "bapak", name: "Bapak-bapak" })
+      .returning({ id: groups.id });
+    groupId = group.id;
 
     const [role] = await db
       .insert(roles)
-      .values({ orgId, name: `Peran Uji ${suffix}` })
+      .values({ orgId, groupId, name: `Peran Uji ${suffix}` })
       .returning({ id: roles.id });
     roleId = role.id;
 
@@ -93,6 +98,7 @@ describeWithDatabase("sesi", () => {
       .insert(users)
       .values({
         orgId,
+        groupId,
         roleId,
         username,
         name: "Pengguna Uji",
@@ -116,6 +122,7 @@ describeWithDatabase("sesi", () => {
     await db.delete(sessions).where(eq(sessions.userId, userId));
     await db.delete(users).where(eq(users.id, userId));
     await db.delete(roles).where(eq(roles.id, roleId));
+    await db.delete(groups).where(eq(groups.orgId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
     setDatabaseForTests(undefined);
     await connection.pool.end();
@@ -135,6 +142,7 @@ describeWithDatabase("sesi", () => {
     const session = await getSession();
 
     expect(session?.user).toMatchObject({
+      groupId,
       id: userId,
       orgId,
       username,

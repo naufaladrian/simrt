@@ -32,3 +32,24 @@ export function scoped(orgId: string) {
     },
   };
 }
+
+export type GroupScopedTable = OrgScopedTable & { groupId: PgColumn };
+
+/** Membatasi data kelompok berdasarkan orgId dan groupId dari sesi server. */
+export function groupScoped(orgId: string, groupId: string) {
+  const orgScope = scoped(orgId);
+
+  return {
+    where<T extends GroupScopedTable>(table: T, ...conditions: SQL[]): SQL {
+      return orgScope.where(table, eq(table.groupId, groupId), ...conditions);
+    },
+
+    values<T extends GroupScopedTable, D extends Record<string, unknown>>(
+      table: T,
+      data: D,
+    ): Omit<D, "orgId" | "groupId"> & { orgId: string; groupId: string } {
+      void table;
+      return { ...data, orgId, groupId };
+    },
+  };
+}

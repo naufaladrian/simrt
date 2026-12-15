@@ -9,7 +9,7 @@ import {
 import { requireTestDatabase } from "@/test/db";
 import { assertNotLastSuperAdmin, revokeUser } from "./guards";
 import { hashPassword } from "./password";
-import { auditLogs, organizations, roles, sessions, users } from "./schema";
+import { auditLogs, groups, organizations, roles, sessions, users } from "./schema";
 
 const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -19,6 +19,8 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
   let connection: DatabaseConnection;
   let db: Database;
   let orgId: string;
+  let groupId: string;
+  let otherGroupAdminId: string;
   let firstAdminId: string;
   let secondAdminId: string;
   let disabledAdminId: string;
@@ -38,13 +40,22 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
       })
       .returning({ id: organizations.id });
     orgId = org.id;
+    const [group, otherGroup] = await db.insert(groups)
+      .values([
+        { orgId, type: "bapak", name: "Bapak-bapak" },
+        { orgId, type: "ibu", name: "Ibu-ibu" },
+      ])
+      .returning({ id: groups.id });
+    groupId = group.id;
 
-    const [activeRole, archivedRole] = await db
+    const [activeRole, otherGroupRole, archivedRole] = await db
       .insert(roles)
       .values([
-        { orgId, name: "Super Admin", isDefaultAdmin: true },
+        { orgId, groupId, name: "Super Admin", isDefaultAdmin: true },
+        { orgId, groupId: otherGroup.id, name: "Super Admin", isDefaultAdmin: true },
         {
           orgId,
+          groupId,
           name: "Super Admin Arsip",
           isDefaultAdmin: true,
           archivedAt: new Date(),
@@ -58,6 +69,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
       .values([
         {
           orgId,
+          groupId,
           roleId: activeRole.id,
           username: `guard-admin-${suffix}`,
           name: "Admin Satu",
@@ -66,6 +78,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
         },
         {
           orgId,
+          groupId,
           roleId: activeRole.id,
           username: `guard-admin-2-${suffix}`,
           name: "Admin Dua",
@@ -74,6 +87,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
         },
         {
           orgId,
+          groupId,
           roleId: activeRole.id,
           username: `guard-disabled-${suffix}`,
           name: "Admin Nonaktif",
@@ -82,6 +96,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
         },
         {
           orgId,
+          groupId,
           roleId: archivedRole.id,
           username: `guard-archived-${suffix}`,
           name: "Admin Peran Arsip",
@@ -90,6 +105,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
         },
         {
           orgId,
+          groupId,
           roleId: activeRole.id,
           username: `guard-user-archived-${suffix}`,
           name: "Admin Terarsip",
@@ -105,6 +121,15 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
     disabledAdminId = inserted[2].id;
     archivedRoleAdminId = inserted[3].id;
     archivedUserAdminId = inserted[4].id;
+    const [otherGroupAdmin] = await db.insert(users).values({
+      orgId,
+      groupId: otherGroup.id,
+      roleId: otherGroupRole.id,
+      username: `guard-admin-ibu-${suffix}`,
+      name: "Admin Ibu",
+      passwordHash,
+    }).returning({ id: users.id });
+    otherGroupAdminId = otherGroupAdmin.id;
   });
 
   afterAll(async () => {
@@ -112,6 +137,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
     await db.delete(sessions).where(eq(sessions.orgId, orgId));
     await db.delete(users).where(eq(users.orgId, orgId));
     await db.delete(roles).where(eq(roles.orgId, orgId));
+    await db.delete(groups).where(eq(groups.orgId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
     await connection.pool.end();
   });
@@ -125,24 +151,24 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
 
     await expect(
       db.transaction((tx) =>
-        assertNotLastSuperAdmin(tx, orgId, firstAdminId),
+        assertNotLastSuperAdmin(tx, { orgId, groupId }, firstAdminId),
       ),
     ).rejects.toMatchObject({ code: "LAST_SUPER_ADMIN" });
 
     // Pengguna yang bukan admin aktif tidak memicu pemeriksaan.
     await expect(
       db.transaction((tx) =>
-        assertNotLastSuperAdmin(tx, orgId, disabledAdminId),
+        assertNotLastSuperAdmin(tx, { orgId, groupId }, disabledAdminId),
       ),
     ).resolves.toBeUndefined();
     await expect(
       db.transaction((tx) =>
-        assertNotLastSuperAdmin(tx, orgId, archivedRoleAdminId),
+        assertNotLastSuperAdmin(tx, { orgId, groupId }, archivedRoleAdminId),
       ),
     ).resolves.toBeUndefined();
     await expect(
       db.transaction((tx) =>
-        assertNotLastSuperAdmin(tx, orgId, archivedUserAdminId),
+        assertNotLastSuperAdmin(tx, { orgId, groupId }, archivedUserAdminId),
       ),
     ).resolves.toBeUndefined();
 
@@ -153,21 +179,42 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
 
     await expect(
       db.transaction((tx) =>
-        assertNotLastSuperAdmin(tx, orgId, firstAdminId),
+        assertNotLastSuperAdmin(tx, { orgId, groupId }, firstAdminId),
       ),
     ).resolves.toBeUndefined();
+  });
+
+  it("menolak mencabut sesi admin kelompok lain", async () => {
+    const [session] = await db.insert(sessions).values({
+      id: randomUUID().replaceAll("-", "").repeat(2),
+      orgId,
+      userId: otherGroupAdminId,
+      expiresAt: new Date(Date.now() + 60_000),
+    }).returning({ id: sessions.id });
+
+    await expect(db.transaction((tx) =>
+      revokeUser(tx, { orgId, groupId, id: firstAdminId }, otherGroupAdminId, {
+        status: "disabled",
+      }),
+    )).rejects.toThrow("Pengguna tidak ditemukan.");
+    const [other] = await db.select({ status: users.status })
+      .from(users).where(eq(users.id, otherGroupAdminId));
+    expect(other.status).toBe("active");
+    expect(await db.select({ id: sessions.id }).from(sessions)
+      .where(eq(sessions.id, session.id))).toHaveLength(1);
   });
 
   it("revokeUser menonaktifkan pengguna dan mencabut semua sesinya", async () => {
     const suffix2 = randomUUID().replace(/-/g, "").slice(0, 8);
     const [role] = await db
       .insert(roles)
-      .values({ orgId, name: `Peran Revoke ${suffix2}` })
+      .values({ orgId, groupId, name: `Peran Revoke ${suffix2}` })
       .returning({ id: roles.id });
     const [target] = await db
       .insert(users)
       .values({
         orgId,
+        groupId,
         roleId: role.id,
         username: `revoke-${suffix2}`,
         name: "Target Revoke",
@@ -182,7 +229,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
     ]);
 
     await db.transaction((tx) =>
-      revokeUser(tx, orgId, target.id, firstAdminId, { status: "disabled" }),
+      revokeUser(tx, { orgId, groupId, id: firstAdminId }, target.id, { status: "disabled" }),
     );
 
     const [userRow] = await db
@@ -234,7 +281,7 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
 
     await expect(
       db.transaction((tx) =>
-        revokeUser(tx, orgId, firstAdminId, firstAdminId, {
+        revokeUser(tx, { orgId, groupId, id: firstAdminId }, firstAdminId, {
           status: "disabled",
         }),
       ),
@@ -264,12 +311,12 @@ describeWithDatabase("assertNotLastSuperAdmin", () => {
 
     const results = await Promise.allSettled([
       db.transaction((tx) =>
-        revokeUser(tx, orgId, firstAdminId, firstAdminId, {
+        revokeUser(tx, { orgId, groupId, id: firstAdminId }, firstAdminId, {
           status: "disabled",
         }),
       ),
       db.transaction((tx) =>
-        revokeUser(tx, orgId, secondAdminId, firstAdminId, {
+        revokeUser(tx, { orgId, groupId, id: firstAdminId }, secondAdminId, {
           status: "disabled",
         }),
       ),

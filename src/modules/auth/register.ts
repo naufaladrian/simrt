@@ -4,13 +4,14 @@ import { randomInt } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { scoped } from "@/lib/scope";
+import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
 import { getDefaultRoles } from "./default-roles";
 import { hashPassword } from "./password";
 import {
   auditLogs,
   groups,
+  groupType,
   ORGANIZATION_SLUG_UNIQUE_CONSTRAINT,
   organizations,
   rolePermissions,
@@ -60,6 +61,7 @@ export const registerOrganizationSchema = z.object({
   kelurahan: optionalText(120, "Nama kelurahan terlalu panjang."),
   kecamatan: optionalText(120, "Nama kecamatan terlalu panjang."),
   kota: optionalText(120, "Nama kota terlalu panjang."),
+  groupType: z.enum(groupType.enumValues, { error: "Kelompok tidak valid." }).default("bapak"),
   admin: z.object({
     name: z
       .string()
@@ -71,7 +73,7 @@ export const registerOrganizationSchema = z.object({
   }),
 });
 
-export type RegisterOrganizationInput = z.infer<
+export type RegisterOrganizationInput = z.input<
   typeof registerOrganizationSchema
 >;
 
@@ -215,55 +217,56 @@ export async function registerOrganization(
           .returning({ id: organizations.id });
 
         const orgScope = scoped(org.id);
-        await tx.insert(groups).values([
+        const groupRows = await tx.insert(groups).values([
           orgScope.values(groups, { type: "bapak" as const, name: "Bapak-bapak" }),
           orgScope.values(groups, { type: "ibu" as const, name: "Ibu-ibu" }),
-        ]);
+        ]).returning({ id: groups.id, type: groups.type });
 
         const defaultRoles = getDefaultRoles();
+        const permissionsByRole = new Map(
+          defaultRoles.map((role) => [role.name, role.permissions]),
+        );
+
         const roleRows = await tx
           .insert(roles)
           .values(
-            defaultRoles.map((role) =>
-              orgScope.values(roles, {
-                name: role.name,
-                isDefaultAdmin: role.isDefaultAdmin,
-              }),
+            groupRows.flatMap((group) =>
+              defaultRoles.map((role) =>
+                groupScoped(org.id, group.id).values(roles, {
+                  name: role.name,
+                  isDefaultAdmin: role.isDefaultAdmin,
+                }),
+              ),
             ),
           )
           .returning({
             id: roles.id,
+            groupId: roles.groupId,
             name: roles.name,
             isDefaultAdmin: roles.isDefaultAdmin,
           });
 
-        const roleIdByName = new Map(
-          roleRows.map((role) => [role.name, role.id]),
-        );
-
-        const roleIdFor = (name: string): string => {
-          const roleId = roleIdByName.get(name);
-
-          if (!roleId) {
-            throw new Error("Peran bawaan gagal dibuat.");
-          }
-
-          return roleId;
-        };
-
         await tx.insert(rolePermissions).values(
-          defaultRoles.flatMap((role) =>
-            role.permissions.map((permission) =>
-              orgScope.values(rolePermissions, {
-                roleId: roleIdFor(role.name),
+          roleRows.flatMap((role) => {
+            const permissions = permissionsByRole.get(role.name);
+            if (!permissions) {
+              throw new Error("Izin peran bawaan tidak ditemukan.");
+            }
+
+            return permissions.map((permission) =>
+              groupScoped(org.id, role.groupId).values(rolePermissions, {
+                roleId: role.id,
                 module: permission.module,
                 action: permission.action,
               }),
-            ),
-          ),
+            );
+          }),
         );
 
-        const adminRole = roleRows.find((role) => role.isDefaultAdmin);
+        const adminGroup = groupRows.find((group) => group.type === data.groupType);
+        const adminRole = roleRows.find(
+          (role) => role.groupId === adminGroup?.id && role.isDefaultAdmin,
+        );
 
         if (!adminRole) {
           throw new Error("Peran Super Admin tidak ditemukan.");
@@ -272,12 +275,11 @@ export async function registerOrganization(
         const [adminUser] = await tx
           .insert(users)
           .values(
-            orgScope.values(users, {
+            groupScoped(org.id, adminRole.groupId).values(users, {
               roleId: adminRole.id,
               username: data.admin.username,
               passwordHash,
               name: data.admin.name,
-              status: "active",
             }),
           )
           .returning({ id: users.id });

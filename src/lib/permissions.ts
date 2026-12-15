@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, eq, isNull } from "drizzle-orm";
 import { cache } from "react";
+import type { Session } from "./session";
 
 export const permissionModules = [
   "warga",
@@ -60,6 +61,7 @@ export function can(
  */
 export async function loadPermissions(
   orgId: string,
+  groupId: string,
   roleId: string,
 ): Promise<Permissions> {
   const { getDb } = await import("@/db");
@@ -77,12 +79,14 @@ export async function loadPermissions(
       and(
         eq(rolePermissions.roleId, roles.id),
         eq(rolePermissions.orgId, roles.orgId),
+        eq(rolePermissions.groupId, roles.groupId),
       ),
     )
     .where(
       and(
         eq(roles.id, roleId),
         eq(roles.orgId, orgId),
+        eq(roles.groupId, groupId),
         isNull(roles.archivedAt),
       ),
     );
@@ -115,14 +119,16 @@ export async function loadPermissions(
  * dibaca berulang kali dalam satu request.
  */
 export const getSessionPermissions = cache(
-  async (): Promise<Permissions | null> => {
-    const { getSession } = await import("./session");
-    const session = await getSession();
+  async (session?: Session): Promise<Permissions | null> => {
+    if (!session) {
+      const { getSession } = await import("./session");
+      session = (await getSession()) ?? undefined;
+    }
 
     if (!session) {
       return null;
     }
 
-    return loadPermissions(session.user.orgId, session.user.roleId);
+    return loadPermissions(session.user.orgId, session.user.groupId, session.user.roleId);
   },
 );

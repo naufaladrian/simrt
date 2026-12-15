@@ -21,6 +21,7 @@ const TOKEN_BYTES = 32;
 export type SessionUser = {
   id: string;
   orgId: string;
+  groupId: string;
   roleId: string;
   username: string;
   name: string;
@@ -133,6 +134,7 @@ export async function getSession(): Promise<Session | null> {
       sessionCreatedAt: sessions.createdAt,
       id: users.id,
       orgId: users.orgId,
+      groupId: users.groupId,
       roleId: users.roleId,
       username: users.username,
       name: users.name,
@@ -175,6 +177,7 @@ export async function getSession(): Promise<Session | null> {
     user: {
       id: row.id,
       orgId: row.orgId,
+      groupId: row.groupId,
       roleId: row.roleId,
       username: row.username,
       name: row.name,

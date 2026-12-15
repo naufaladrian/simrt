@@ -16,7 +16,7 @@ import {
   type Database,
   type DatabaseConnection,
 } from "@/db/client";
-import { SESSION_COOKIE_NAME, createSession } from "@/lib/session";
+import { SESSION_COOKIE_NAME, createSession, getSession } from "@/lib/session";
 import { normalizeIpForRateLimit } from "@/lib/client-ip";
 import { requireTestDatabase } from "@/test/db";
 import { loginAction, logoutAction } from "./actions";
@@ -24,6 +24,7 @@ import { hashPassword } from "./password";
 import { hashRateLimitKey } from "./rate-limit";
 import {
   auditLogs,
+  groups,
   organizations,
   rateLimits,
   roles,
@@ -152,6 +153,7 @@ describeWithDatabase("loginAction", () => {
   let connection: DatabaseConnection;
   let db: Database;
   let orgId: string;
+  let groupId: string;
   let roleId: string;
   let userId: string;
   let disabledUserId: string;
@@ -207,10 +209,14 @@ describeWithDatabase("loginAction", () => {
       })
       .returning({ id: organizations.id });
     orgId = org.id;
+    const [group] = await db.insert(groups)
+      .values({ orgId, type: "ibu", name: "Ibu-ibu" })
+      .returning({ id: groups.id });
+    groupId = group.id;
 
     const [role] = await db
       .insert(roles)
-      .values({ orgId, name: `Peran Uji ${suffix}` })
+      .values({ orgId, groupId, name: `Peran Uji ${suffix}` })
       .returning({ id: roles.id });
     roleId = role.id;
 
@@ -220,6 +226,7 @@ describeWithDatabase("loginAction", () => {
       .values([
         {
           orgId,
+          groupId,
           roleId,
           username,
           name: "Pengguna Aktif",
@@ -228,6 +235,7 @@ describeWithDatabase("loginAction", () => {
         },
         {
           orgId,
+          groupId,
           roleId,
           username: disabledUsername,
           name: "Pengguna Nonaktif",
@@ -280,6 +288,7 @@ describeWithDatabase("loginAction", () => {
       .delete(users)
       .where(inArray(users.id, [userId, disabledUserId]));
     await db.delete(roles).where(eq(roles.id, roleId));
+    await db.delete(groups).where(eq(groups.orgId, orgId));
     await db.delete(organizations).where(eq(organizations.id, orgId));
     setDatabaseForTests(undefined);
     await connection.pool.end();
@@ -297,6 +306,7 @@ describeWithDatabase("loginAction", () => {
       data: { mustChangePassword: true },
     });
     expect(mocks.jar.has(SESSION_COOKIE_NAME)).toBe(true);
+    expect((await getSession())?.user).toMatchObject({ id: userId, orgId, groupId });
 
     const [user] = await db
       .select({ lastLoginAt: users.lastLoginAt })

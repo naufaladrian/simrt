@@ -6,7 +6,7 @@ import {
   type Database,
   type DatabaseConnection,
 } from "@/db/client";
-import { organizations, roles } from "@/modules/auth/schema";
+import { groups, organizations, roles } from "@/modules/auth/schema";
 import { requireTestDatabase } from "@/test/db";
 import { scoped } from "./scope";
 
@@ -30,6 +30,7 @@ describeWithDatabase("scoped dengan database", () => {
   let db: Database;
   let orgAId: string;
   let orgBId: string;
+  let groupAId: string;
   let roleAId: string;
   let roleBId: string;
   let roleAName: string;
@@ -57,13 +58,18 @@ describeWithDatabase("scoped dengan database", () => {
       .returning({ id: organizations.id });
     orgAId = orgA.id;
     orgBId = orgB.id;
+    const [groupA, groupB] = await db.insert(groups).values([
+      { orgId: orgAId, type: "bapak", name: "Bapak-bapak" },
+      { orgId: orgBId, type: "bapak", name: "Bapak-bapak" },
+    ]).returning({ id: groups.id });
+    groupAId = groupA.id;
 
     roleAName = `Peran A ${suffix}`;
     const [roleA, roleB] = await db
       .insert(roles)
       .values([
-        { orgId: orgAId, name: roleAName },
-        { orgId: orgBId, name: `Peran B ${suffix}` },
+        { orgId: orgAId, groupId: groupA.id, name: roleAName },
+        { orgId: orgBId, groupId: groupB.id, name: `Peran B ${suffix}` },
       ])
       .returning({ id: roles.id });
     roleAId = roleA.id;
@@ -72,6 +78,7 @@ describeWithDatabase("scoped dengan database", () => {
 
   afterAll(async () => {
     await db.delete(roles).where(inArray(roles.orgId, [orgAId, orgBId]));
+    await db.delete(groups).where(inArray(groups.orgId, [orgAId, orgBId]));
     await db
       .delete(organizations)
       .where(inArray(organizations.id, [orgAId, orgBId]));
@@ -102,6 +109,7 @@ describeWithDatabase("scoped dengan database", () => {
   it("values menimpa org_id saat data dimasukkan", async () => {
     const values = scoped(orgAId).values(roles, {
       orgId: orgBId,
+      groupId: groupAId,
       name: `Peran Tambahan ${suffix}`,
     });
 

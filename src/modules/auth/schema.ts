@@ -65,6 +65,7 @@ export const roles = pgTable(
     orgId: uuid("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "restrict" }),
+    groupId: uuid("group_id").notNull(),
     name: text("name").notNull(),
     description: text("description"),
     isDefaultAdmin: boolean("is_default_admin").notNull().default(false),
@@ -73,8 +74,13 @@ export const roles = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    unique("roles_org_id_name_unique").on(table.orgId, table.name),
-    unique("roles_org_id_id_unique").on(table.orgId, table.id),
+    foreignKey({
+      name: "roles_org_id_group_id_fk",
+      columns: [table.orgId, table.groupId],
+      foreignColumns: [groups.orgId, groups.id],
+    }).onDelete("restrict"),
+    unique("roles_org_id_group_id_name_unique").on(table.orgId, table.groupId, table.name),
+    unique("roles_org_id_group_id_id_unique").on(table.orgId, table.groupId, table.id),
   ],
 );
 
@@ -85,21 +91,31 @@ export const rolePermissions = pgTable(
     orgId: uuid("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "restrict" }),
+    groupId: uuid("group_id").notNull(),
     roleId: uuid("role_id").notNull(),
     module: permissionModule("module").notNull(),
     action: permissionAction("action").notNull(),
   },
   (table) => [
+    foreignKey({
+      name: "role_permissions_org_id_group_id_fk",
+      columns: [table.orgId, table.groupId],
+      foreignColumns: [groups.orgId, groups.id],
+    }).onDelete("restrict"),
     unique("role_permissions_role_module_action_unique").on(
       table.roleId,
       table.module,
       table.action,
     ),
-    index("role_permissions_org_id_role_id_idx").on(table.orgId, table.roleId),
+    index("role_permissions_org_id_group_id_role_id_idx").on(
+      table.orgId,
+      table.groupId,
+      table.roleId,
+    ),
     foreignKey({
-      name: "role_permissions_org_id_role_id_fk",
-      columns: [table.orgId, table.roleId],
-      foreignColumns: [roles.orgId, roles.id],
+      name: "role_permissions_org_id_group_id_role_id_fk",
+      columns: [table.orgId, table.groupId, table.roleId],
+      foreignColumns: [roles.orgId, roles.groupId, roles.id],
     }).onDelete("restrict"),
     check(
       "role_permissions_sensitive_residents_only",
@@ -115,6 +131,7 @@ export const users = pgTable(
     orgId: uuid("org_id")
       .notNull()
       .references(() => organizations.id, { onDelete: "restrict" }),
+    groupId: uuid("group_id").notNull(),
     roleId: uuid("role_id").notNull(),
     username: text("username").notNull().unique(),
     passwordHash: text("password_hash").notNull(),
@@ -128,12 +145,17 @@ export const users = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    unique("users_org_id_id_unique").on(table.orgId, table.id),
-    index("users_org_id_role_id_idx").on(table.orgId, table.roleId),
     foreignKey({
-      name: "users_org_id_role_id_fk",
-      columns: [table.orgId, table.roleId],
-      foreignColumns: [roles.orgId, roles.id],
+      name: "users_org_id_group_id_fk",
+      columns: [table.orgId, table.groupId],
+      foreignColumns: [groups.orgId, groups.id],
+    }).onDelete("restrict"),
+    unique("users_org_id_id_unique").on(table.orgId, table.id),
+    index("users_org_id_group_id_role_id_idx").on(table.orgId, table.groupId, table.roleId),
+    foreignKey({
+      name: "users_org_id_group_id_role_id_fk",
+      columns: [table.orgId, table.groupId, table.roleId],
+      foreignColumns: [roles.orgId, roles.groupId, roles.id],
     }).onDelete("restrict"),
     check(
       "users_username_lowercase",

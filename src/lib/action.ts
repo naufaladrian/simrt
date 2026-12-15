@@ -24,6 +24,7 @@ export type AuditOptions<TData> = {
 export type SecureActionContext<TInput> = {
   session: Session;
   orgId: string;
+  groupId: string;
   input: TInput;
   db: DbExecutor;
 };
@@ -109,7 +110,7 @@ export function secureAction<TInput, TData>(
         };
       }
 
-      const permissions = await getSessionPermissions();
+      const permissions = await getSessionPermissions(session);
 
       if (!permissions) {
         return {
@@ -127,18 +128,15 @@ export function secureAction<TInput, TData>(
         };
       }
 
-      const orgId = session.user.orgId;
+      const { orgId, groupId } = session.user;
       const db = getDb();
+
+      const context = { session, orgId, groupId, input: parsed.data };
 
       const data =
         config.kind === "write"
           ? await db.transaction(async (tx) => {
-              const result = await config.handler({
-                session,
-                orgId,
-                input: parsed.data,
-                db: tx,
-              });
+              const result = await config.handler({ ...context, db: tx });
 
               await tx.insert(auditLogs).values({
                 orgId,
@@ -154,12 +152,7 @@ export function secureAction<TInput, TData>(
 
               return result;
             })
-          : await config.handler({
-              session,
-              orgId,
-              input: parsed.data,
-              db,
-            });
+          : await config.handler({ ...context, db });
 
       return { ok: true, data };
     } catch (error) {
