@@ -110,6 +110,73 @@ describe("guarded server actions", () => {
     }
   });
 
+  it("registerOrganizationAction menolak pendaftaran tanpa IP di production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const result = await registerOrganizationAction({
+        orgName: "RT 01",
+        rt: "001",
+        rw: "002",
+        admin: {
+          name: "Admin",
+          username: "admin.rt01",
+          password: "KataSandi123",
+        },
+      });
+
+      expect(result).toEqual(INTERNAL_RESULT);
+      expect(mocks.registerOrganization).not.toHaveBeenCalled();
+      expect(mocks.consumeAttempt).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith(
+        "Client IP tidak terdeteksi; periksa CLIENT_IP_HEADER dan TRUSTED_PROXY_COUNT",
+      );
+    } finally {
+      errorSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("registerOrganizationAction memakai 127.0.0.1 di development", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    mocks.registerOrganization.mockResolvedValue({
+      ok: true,
+      data: {
+        orgId: "org-1",
+        slug: "rt-01",
+        adminUserId: "user-1",
+        sessionToken: "token-rahasia",
+        sessionExpiresAt: new Date("2026-01-01T00:00:00Z"),
+      },
+    });
+
+    try {
+      const result = await registerOrganizationAction({
+        orgName: "RT 01",
+        rt: "001",
+        rw: "002",
+        admin: {
+          name: "Admin",
+          username: "admin.rt01",
+          password: "KataSandi123",
+        },
+      });
+
+      expect(result).toEqual({
+        ok: true,
+        data: { slug: "rt-01", sessionStarted: true },
+      });
+      expect(mocks.consumeAttempt).toHaveBeenCalledWith(
+        "register:ip:127.0.0.1",
+        expect.any(Object),
+      );
+      expect(mocks.registerOrganization).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("registerOrganizationAction mengembalikan ok:true saat cookie gagal setelah commit", async () => {
     mocks.registerOrganization.mockResolvedValue({
       ok: true,

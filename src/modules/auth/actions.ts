@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import type { ZodError } from "zod";
 import { getDb } from "@/db";
 import { auditLogs, users } from "@/db/schema";
-import { getClientIp } from "@/lib/client-ip";
+import { getClientIp, normalizeIpForRateLimit } from "@/lib/client-ip";
 import type { ActionResult } from "@/lib/errors";
 import {
   createSession,
@@ -35,11 +35,6 @@ const PAIR_LIMIT = {
 };
 const IP_LIMIT = {
   max: 20,
-  windowMs: FIFTEEN_MINUTES,
-  blockMs: FIFTEEN_MINUTES,
-};
-const NOIP_LIMIT = {
-  max: 5,
   windowMs: FIFTEEN_MINUTES,
   blockMs: FIFTEEN_MINUTES,
 };
@@ -107,17 +102,20 @@ export async function loginAction(input: {
       normalizeUsername(
         (input as { username?: unknown } | null)?.username,
       ) ?? "invalid";
-    const ip = await getRequestIp();
+    const detectedIp = await getRequestIp();
+    const ip =
+      detectedIp === null ? null : normalizeIpForRateLimit(detectedIp);
     const address = ip ?? "noip";
     const combinedKey = pairKey(keyUsername, address);
-    const addressKey = ipKey(address);
     const usernameKey = accountKey(keyUsername);
 
     // Konsumsi kuota sebelum verifikasi password agar percobaan paralel tidak
-    // bisa lolos lebih dari batas.
+    // bisa lolos lebih dari batas. Klien tanpa IP tidak punya bucket IP global.
     const [combined, addressStatus, account] = await Promise.all([
       consumeAttempt(combinedKey, PAIR_LIMIT),
-      consumeAttempt(addressKey, ip ? IP_LIMIT : NOIP_LIMIT),
+      ip === null
+        ? Promise.resolve({ allowed: true, retryAfterMs: 0 })
+        : consumeAttempt(ipKey(ip), IP_LIMIT),
       consumeAttempt(usernameKey, ACCOUNT_LIMIT),
     ]);
 
@@ -259,8 +257,24 @@ export async function registerOrganizationAction(
   input: unknown,
 ): Promise<RegisterActionResult> {
   try {
-    const ip = await getRequestIp();
-    const key = registerIpKey(ip ?? "noip");
+    const detectedIp = await getRequestIp();
+
+    if (detectedIp === null && process.env.NODE_ENV === "production") {
+      console.error(
+        "Client IP tidak terdeteksi; periksa CLIENT_IP_HEADER dan TRUSTED_PROXY_COUNT",
+      );
+      return {
+        ok: false,
+        error: INTERNAL_ERROR_MESSAGE,
+        code: "INTERNAL",
+      };
+    }
+
+    const address =
+      detectedIp === null
+        ? "127.0.0.1"
+        : normalizeIpForRateLimit(detectedIp);
+    const key = registerIpKey(address);
     const status = await consumeAttempt(key, REGISTER_LIMIT);
 
     if (!status.allowed) {

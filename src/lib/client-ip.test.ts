@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { parseClientIpEnv } from "@/lib/env";
-import { getClientIp } from "./client-ip";
+import { getClientIp, normalizeIpForRateLimit } from "./client-ip";
 
 const originalEnv = {
   CLIENT_IP_HEADER: process.env.CLIENT_IP_HEADER,
@@ -67,6 +67,12 @@ describe("getClientIp", () => {
     expect(getClientIp(forwardedFor("a".repeat(46)))).toBeNull();
   });
 
+  it("menolak IPv6 dengan zona antarmuka", () => {
+    setEnv({ TRUSTED_PROXY_COUNT: "1", CLIENT_IP_HEADER: undefined });
+
+    expect(getClientIp(forwardedFor("fe80::1%eth0"))).toBeNull();
+  });
+
   it("mengembalikan null bila tidak ada header yang bisa dipercaya", () => {
     setEnv({ TRUSTED_PROXY_COUNT: "1", CLIENT_IP_HEADER: undefined });
 
@@ -102,6 +108,44 @@ describe("getClientIp", () => {
     expect(() => getClientIp(forwardedFor("203.0.113.7"))).toThrow(
       /TRUSTED_PROXY_COUNT/,
     );
+  });
+});
+
+describe("normalizeIpForRateLimit", () => {
+  it("menyamakan bentuk panjang dan singkat IPv6", () => {
+    expect(normalizeIpForRateLimit("2001:0db8:0:0:0:0:0:1")).toBe(
+      normalizeIpForRateLimit("2001:db8::1"),
+    );
+  });
+
+  it("menyamakan alamat dalam satu prefiks /64", () => {
+    expect(normalizeIpForRateLimit("2001:db8::1")).toBe(
+      normalizeIpForRateLimit("2001:db8::2"),
+    );
+  });
+
+  it("membedakan prefiks /64 yang berbeda", () => {
+    expect(normalizeIpForRateLimit("2001:db8:0:1::1")).not.toBe(
+      normalizeIpForRateLimit("2001:db8::1"),
+    );
+  });
+
+  it("mengabaikan perbedaan huruf besar dan kecil", () => {
+    expect(normalizeIpForRateLimit("2001:DB8::ABCD")).toBe(
+      normalizeIpForRateLimit("2001:db8::abcd"),
+    );
+  });
+
+  it("mengembalikan IPv4-mapped IPv6 sebagai IPv4", () => {
+    expect(normalizeIpForRateLimit("::ffff:1.2.3.4")).toBe("1.2.3.4");
+  });
+
+  it("tidak mengubah IPv4", () => {
+    expect(normalizeIpForRateLimit("198.51.100.7")).toBe("198.51.100.7");
+  });
+
+  it("memakai prefiks /64 untuk IPv6 lain", () => {
+    expect(normalizeIpForRateLimit("2001:0db8:0:0:1::1")).toBe("v6:2001:db8:0:0");
   });
 });
 

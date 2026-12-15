@@ -17,6 +17,7 @@ import {
   type DatabaseConnection,
 } from "@/db/client";
 import { SESSION_COOKIE_NAME } from "@/lib/session";
+import { normalizeIpForRateLimit } from "@/lib/client-ip";
 import { requireTestDatabase } from "@/test/db";
 import { loginAction, logoutAction } from "./actions";
 import { hashPassword } from "./password";
@@ -116,15 +117,17 @@ describeWithDatabase("loginAction", () => {
 
   const trackRateLimitKeys = (rawUsername: unknown, ip: string | null) => {
     const normalized = normalizeUsername(rawUsername) ?? "invalid";
-    const address = ip ?? "noip";
+    const address = ip === null ? "noip" : normalizeIpForRateLimit(ip);
 
-    for (const key of [
-      `login:pair:${normalized}:${address}`,
-      `login:ip:${address}`,
-      `login:account:${normalized}`,
-    ]) {
-      trackedRateLimitKeys.add(hashRateLimitKey(key));
+    trackedRateLimitKeys.add(
+      hashRateLimitKey(`login:pair:${normalized}:${address}`),
+    );
+
+    if (ip !== null) {
+      trackedRateLimitKeys.add(hashRateLimitKey(`login:ip:${address}`));
     }
+
+    trackedRateLimitKeys.add(hashRateLimitKey(`login:account:${normalized}`));
   };
 
   const attemptLogin = async (
@@ -385,24 +388,30 @@ describeWithDatabase("loginAction", () => {
     expect(blocked).toEqual({ ok: false, error: BLOCKED_MESSAGE });
   });
 
-  it("membatasi percobaan ketika IP klien tidak dapat dipercaya", async () => {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const result = await attemptLogin(
-        {
-          username: `tanpa-ip-${attempt}-${suffix}`,
-          password: WRONG_PASSWORD,
-        },
+  it("kegagalan tanpa IP untuk satu username tidak memblokir username lain", async () => {
+    const targetUsername = `tanpa-ip-a-${suffix}`;
+    const otherUsername = `tanpa-ip-b-${suffix}`;
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await attemptLogin(
+        { username: targetUsername, password: WRONG_PASSWORD },
         null,
       );
-      expect(result).toEqual({ ok: false, error: FAILURE_MESSAGE });
     }
 
-    const blocked = await attemptLogin(
-      { username: `tanpa-ip-lain-${suffix}`, password: WRONG_PASSWORD },
+    const target = await attemptLogin(
+      { username: targetUsername, password: PASSWORD },
       null,
     );
+    expect(target).toEqual({ ok: false, error: BLOCKED_MESSAGE });
 
-    expect(blocked).toEqual({ ok: false, error: BLOCKED_MESSAGE });
+    // Sebelumnya kegagalan tanpa IP memakai satu bucket global 'noip' sehingga
+    // username lain ikut terblokir. Sekarang hanya pasangan username-nya.
+    const other = await attemptLogin(
+      { username: otherUsername, password: WRONG_PASSWORD },
+      null,
+    );
+    expect(other).toEqual({ ok: false, error: FAILURE_MESSAGE });
   });
 
   it("mereset penghitung kegagalan kombinasi setelah berhasil masuk", async () => {
