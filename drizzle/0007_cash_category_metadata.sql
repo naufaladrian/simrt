@@ -1,0 +1,2 @@
+ALTER TABLE "cash_categories" ADD COLUMN "metadata" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "cash_categories" ADD CONSTRAINT "cash_categories_metadata_check" CHECK (jsonb_typeof("cash_categories"."metadata") = 'object' and ("cash_categories"."metadata"->>'duesStartMonth' is null or "cash_categories"."metadata"->>'duesStartMonth' ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'));

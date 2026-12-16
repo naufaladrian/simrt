@@ -1,0 +1,3 @@
+ALTER TABLE "cash_transactions" ADD COLUMN "period_month" date;--> statement-breakpoint
+UPDATE "cash_transactions" SET "period_month" = date_trunc('month', "transaction_date")::date WHERE "type" = 'kas_rutin';--> statement-breakpoint
+ALTER TABLE "cash_transactions" ADD CONSTRAINT "cash_transactions_period_month_check" CHECK ((("cash_transactions"."type" = 'kas_rutin' and "cash_transactions"."period_month" is not null and "cash_transactions"."period_month" = date_trunc('month', "cash_transactions"."period_month")::date) or ("cash_transactions"."type" in ('income', 'expense') and "cash_transactions"."period_month" is null)));
