@@ -12,6 +12,7 @@ import {
 } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import type { ActionResult } from "@/lib/errors";
+import { can, getSessionPermissions } from "@/lib/permissions";
 import { groupScoped, scoped } from "@/lib/scope";
 import { buildCashReport, type CashReport } from "./queries";
 import { cashTypeLabels } from "./labels";
@@ -104,7 +105,8 @@ const createTransactionAction = secureAction({
           isNull(cashCategories.archivedAt),
         ),
       )
-      .limit(1);
+      .limit(1)
+      .for("share");
 
     if (!category) {
       throw new DomainError(
@@ -114,7 +116,7 @@ const createTransactionAction = secureAction({
     }
 
     let residentId: string | null = null;
-    let residentName = "";
+    let description = input.description;
 
     if (input.type === "kas_rutin") {
       if (!input.residentId) {
@@ -134,7 +136,8 @@ const createTransactionAction = secureAction({
             isNull(residents.archivedAt),
           ),
         )
-        .limit(1);
+        .limit(1)
+        .for("share");
 
       if (!resident) {
         throw new DomainError(
@@ -144,13 +147,8 @@ const createTransactionAction = secureAction({
       }
 
       residentId = resident.id;
-      residentName = resident.name;
+      description ||= `${category.name} - ${resident.name}`;
     }
-
-    const description =
-      input.type === "kas_rutin"
-        ? `${category.name} - ${residentName}`
-        : input.description;
 
     const [row] = await db
       .insert(cashTransactions)
@@ -299,7 +297,8 @@ const updateCategoryAction = secureAction({
           isNull(cashCategories.archivedAt),
         ),
       )
-      .limit(1);
+      .limit(1)
+      .for("no key update");
 
     if (!existing) {
       throw new DomainError(
@@ -462,7 +461,13 @@ const exportReportAction = secureAction({
   module: "keuangan",
   action: "ekspor",
   schema: reportSchema,
-  async handler({ db, orgId, groupId, input }) {
+  mapError: mapDomainError,
+  async handler({ db, orgId, groupId, input, session }) {
+    const permissions = await getSessionPermissions(session);
+    if (!permissions || !can(permissions, "keuangan", "lihat")) {
+      throw new DomainError("FORBIDDEN", "Anda tidak memiliki izin untuk tindakan ini.");
+    }
+
     const [group] = await db
       .select({ name: groups.name })
       .from(groups)

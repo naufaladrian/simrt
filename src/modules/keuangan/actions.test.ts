@@ -158,7 +158,11 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     return { token: session.token, userId: user.id };
   }
 
-  async function createNoAccessAccount(orgId: string, groupId: string) {
+  async function createRestrictedAccount(
+    orgId: string,
+    groupId: string,
+    allowExport = false,
+  ) {
     const scope = groupScoped(orgId, groupId);
     const [role] = await connection.db
       .insert(roles)
@@ -169,6 +173,15 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
         }),
       )
       .returning({ id: roles.id });
+    if (allowExport) {
+      await connection.db.insert(rolePermissions).values(
+        scope.values(rolePermissions, {
+          roleId: role.id,
+          module: "keuangan" as const,
+          action: "ekspor" as const,
+        }),
+      );
+    }
     const [user] = await connection.db
       .insert(users)
       .values(
@@ -275,7 +288,7 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
 
     tokenGroupB = (await createAccount(orgA, groupB, "Bendahara")).token;
     tokenReader = (await createAccount(orgA, groupA, "Sekretaris")).token;
-    tokenNoAccess = (await createNoAccessAccount(orgA, groupA)).token;
+    tokenNoAccess = (await createRestrictedAccount(orgA, groupA)).token;
 
     residentA = await addResident(orgA, groupA, "Warga Bapak Aktif");
     residentB = await addResident(orgA, groupB, "Warga Ibu Aktif");
@@ -385,7 +398,7 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
       residentName: residentA.name,
       amount: 50000,
       transactionDate: "2026-01-10",
-      description: `${kasCategory.name} - ${residentA.name}`,
+      description: "Iuran Januari",
       createdBy: adminIdA,
       createdByName: adminNameA,
       cancelledAt: null,
@@ -998,13 +1011,13 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
         amount: 20000,
         transactionDate: "2027-01-05",
         periodMonth: "2026-10",
-        description: "Diabaikan untuk kas rutin",
+        description: "Pembayaran bulan Januari",
       }),
     );
     expect(readResult(await getTransaction({ id: latePayment.id }))).toMatchObject({
       transactionDate: "2027-01-05",
       periodMonth: "2026-10-01",
-      description: `${category.name} - ${resident.name}`,
+      description: "Pembayaran bulan Januari",
     });
 
     const defaultPeriod = readResult(
@@ -1021,17 +1034,19 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
       readResult(await getTransaction({ id: defaultPeriod.id })).periodMonth,
     ).toBe("2026-11-01");
 
-    expectFieldError(
-      await createTransaction(tokenA, {
-        type: "kas_rutin",
-        categoryId: category.id,
-        residentId: resident.id,
-        amount: 20000,
-        transactionDate: "2026-11-05",
-        periodMonth: "2026-13",
-      }),
-      "periodMonth",
-    );
+    for (const periodMonth of ["2026-13", "0000-01"]) {
+      expectFieldError(
+        await createTransaction(tokenA, {
+          type: "kas_rutin",
+          categoryId: category.id,
+          residentId: resident.id,
+          amount: 20000,
+          transactionDate: "2026-11-05",
+          periodMonth,
+        }),
+        "periodMonth",
+      );
+    }
 
     const incomeCategory = await createCategory(
       tokenA,
@@ -1184,18 +1199,25 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     );
 
     revalidatePath.mockClear();
+    expect(readResult(await getCashSummary({})).balance).toBe(162000);
     expectFieldError(
       await cancelCashTransaction({ id: cancelTarget.id, reason: "   " }),
       "reason",
     );
     expect(revalidatePath).not.toHaveBeenCalled();
 
-    readResult(
-      await cancelCashTransaction({
+    const attempts = await Promise.all([
+      cancelCashTransaction({
         id: cancelTarget.id,
         reason: "Salah catat nominal",
       }),
-    );
+      cancelCashTransaction({
+        id: cancelTarget.id,
+        reason: "Salah catat nominal",
+      }),
+    ]);
+    expect(attempts).toContainEqual({ ok: true, data: { id: cancelTarget.id } });
+    expect(attempts).toContainEqual(transactionNotFound);
     expect(revalidatePath.mock.calls).toEqual([["/keuangan"]]);
     expect(readResult(await getTransaction({ id: cancelTarget.id }))).toMatchObject({
       cancelledAt: expect.any(Date),
@@ -1491,6 +1513,19 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     expect(revalidatePath).not.toHaveBeenCalled();
 
     cookie.value = tokenA;
+    readResult(await cancelCashTransaction({ id: txA.id, reason: "Salah catat." }));
+    expect(readResult(await getCashSummary({})).balance).toBe(0);
+    for (const actor of actors.slice(1)) {
+      cookie.value = actor.token;
+      expect(readResult(await getCashSummary({})).balance).toBe(actor.amount);
+      const report = readResult(await getCashReport({
+        startDate: "2026-03-01",
+        endDate: "2026-03-31",
+      }));
+      expect(report.closingBalance).toBe(actor.amount);
+    }
+
+    cookie.value = tokenA;
     const incomeCategory = await createCategory(
       tokenA,
       `Cakupan Sesi ${randomUUID().slice(0, 6)}`,
@@ -1667,6 +1702,13 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
       }),
     ).resolves.toMatchObject(forbidden);
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("memerlukan izin lihat dan ekspor untuk mengunduh laporan", async () => {
+    cookie.value = (await createRestrictedAccount(orgA, groupA, true)).token;
+    const period = { startDate: "2026-01-01", endDate: "2026-01-31" };
+    await expect(getCashReport(period)).resolves.toMatchObject(forbidden);
+    await expect(exportCashReportCsv(period)).resolves.toMatchObject(forbidden);
   });
 
   it("mencari transaksi, mendata warga aktif, nama organisasi, dan tren bulanan", async () => {

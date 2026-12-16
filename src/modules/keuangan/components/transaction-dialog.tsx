@@ -38,6 +38,7 @@ export function TransactionDialog({
   transaction,
   categories,
   residents,
+  residentError,
   groupName,
   closeHref,
   defaultType,
@@ -50,6 +51,7 @@ export function TransactionDialog({
   transaction: CashTransaction | null;
   categories: CashCategory[];
   residents: ResidentOption[];
+  residentError?: string;
   groupName: string;
   closeHref: string;
   defaultType: CashTransactionType;
@@ -150,8 +152,7 @@ export function TransactionDialog({
       transactionDate: form.get("transactionDate"),
       periodMonth:
         type === "kas_rutin" ? form.get("periodMonth") : undefined,
-      description:
-        type === "kas_rutin" ? undefined : form.get("description"),
+      description: form.get("description"),
     };
     setError("");
     setFieldErrors({});
@@ -470,7 +471,11 @@ export function TransactionDialog({
                 >
                   Warga
                 </label>
-                {residents.length === 0 ? (
+                {residentError ? (
+                  <p role="alert" className="rounded-md bg-danger-bg px-3 py-2 text-sm text-danger">
+                    {residentError}
+                  </p>
+                ) : residents.length === 0 ? (
                   <p className="rounded-md bg-neutral-100 px-3 py-2 text-sm text-neutral-600">
                     Belum ada warga aktif di kelompok ini.
                   </p>
@@ -562,15 +567,27 @@ export function TransactionDialog({
               </div>
             )}
 
-            {type === "kas_rutin" ? (
-              <div className="space-y-1.5 rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
-                <p className="wrap-anywhere">
-                  Deskripsi otomatis:{" "}
-                  <strong className="text-neutral-900">
-                    {selectedCategoryName} - {selectedResidentName}
-                  </strong>
-                </p>
-                <p>
+            <div className="space-y-1">
+              <label
+                className="text-sm font-semibold"
+                htmlFor={`${formId}-description`}
+              >
+                {type === "kas_rutin" ? "Deskripsi (opsional)" : "Deskripsi"}
+              </label>
+              <textarea
+                {...fieldProps("description")}
+                rows={2}
+                maxLength={500}
+                required={type !== "kas_rutin"}
+                placeholder={
+                  type === "kas_rutin"
+                    ? `${selectedCategoryName} - ${selectedResidentName}`
+                    : undefined
+                }
+              />
+              {fieldError("description")}
+              {type === "kas_rutin" && (
+                <p className="text-xs text-neutral-600">
                   {selectedDuesStart ? (
                     <>
                       Iuran kategori ini mulai ditagih{" "}
@@ -583,19 +600,8 @@ export function TransactionDialog({
                     "Iuran mulai dihitung dari setoran pertama kategori ini."
                   )}
                 </p>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <label
-                  className="text-sm font-semibold"
-                  htmlFor={`${formId}-description`}
-                >
-                  Deskripsi
-                </label>
-                <textarea {...fieldProps("description")} rows={2} required />
-                {fieldError("description")}
-              </div>
-            )}
+              )}
+            </div>
 
             {error && (
               <p role="alert" className="text-sm text-danger">

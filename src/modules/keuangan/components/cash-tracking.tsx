@@ -246,7 +246,7 @@ export function CashTracking({
               }}
               disabled={pending}
               className="min-h-11 rounded-md border border-neutral-300 bg-white px-3 text-sm disabled:opacity-60"
-              aria-label="Pilih tahun tracking kas"
+              aria-label="Pilih tahun pemantauan iuran"
             >
               {availableYears.map((year) => (
                 <option key={year} value={year}>
@@ -333,7 +333,7 @@ export function CashTracking({
       <div className="relative -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <table className="w-full min-w-[860px] border-collapse text-sm">
           <caption className="sr-only">
-            Tracking pembayaran iuran kas per warga tahun {tracking.year}
+            Riwayat pembayaran iuran kas per warga tahun {tracking.year}
           </caption>
           <thead>
             <tr className="border-b border-neutral-200">

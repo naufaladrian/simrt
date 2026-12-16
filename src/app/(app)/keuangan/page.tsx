@@ -153,7 +153,7 @@ export default async function KeuanganPage({
   const requestedType = normalizeType(params.jenis);
   const listType = tabToListType(tab);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
   const currentYear = Number(today.slice(0, 4));
   const trackingYear = normalizeYear(params.tahun, currentYear);
   const monthStart = `${today.slice(0, 8)}01`;
@@ -354,6 +354,7 @@ export default async function KeuanganPage({
           transaction={null}
           categories={categories}
           residents={residents}
+          residentError={residentsResult && !residentsResult.ok ? resultMessage(residentsResult) : undefined}
           groupName={groupName}
           closeHref={closeHref}
           defaultType={defaultTransactionType}
@@ -383,7 +384,9 @@ export default async function KeuanganPage({
       {transactionMode && transactionMode !== "create" && !detail && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <p role="alert" className="text-sm text-danger">
-            Data transaksi tidak ditemukan.
+            {detailResult && !detailResult.ok
+              ? resultMessage(detailResult)
+              : "Data transaksi tidak ditemukan."}
           </p>
           <Link href={closeHref} className={buttonClasses("secondary")}>
             Tutup pesan

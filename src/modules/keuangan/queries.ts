@@ -368,74 +368,72 @@ export async function buildCashReport(
   scope: ReturnType<typeof groupScoped>,
   input: { startDate: string; endDate: string },
 ): Promise<CashReport> {
-  const [opening, period] = await Promise.all([
-    calculateTotals(
-      db,
-      scope,
-      lt(cashTransactions.transactionDate, input.startDate),
-    ),
-    calculateTotals(
-      db,
-      scope,
-      gte(cashTransactions.transactionDate, input.startDate),
-      lte(cashTransactions.transactionDate, input.endDate),
-    ),
-  ]);
+  // Seluruh bagian laporan harus membaca snapshot yang sama ketika kas berubah.
+  return db.transaction(
+    (tx) => readCashReport(tx, scope, input),
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
+async function readCashReport(
+  db: DbTransaction,
+  scope: ReturnType<typeof groupScoped>,
+  input: { startDate: string; endDate: string },
+): Promise<CashReport> {
+  const periodConditions = [
+    gte(cashTransactions.transactionDate, input.startDate),
+    lte(cashTransactions.transactionDate, input.endDate),
+  ];
+  const activePeriod = scope.where(
+    cashTransactions,
+    isNull(cashTransactions.cancelledAt),
+    ...periodConditions,
+  );
+  const opening = await calculateTotals(
+    db,
+    scope,
+    lt(cashTransactions.transactionDate, input.startDate),
+  );
+  const period = await calculateTotals(db, scope, ...periodConditions);
 
   const monthExpression = sql<string>`to_char(${cashTransactions.transactionDate}, 'YYYY-MM')`;
-  const [byCategory, monthly] = await Promise.all([
-    db
-      .select({
-        categoryId: cashTransactions.categoryId,
-        categoryName: cashCategories.name,
-        type: cashTransactions.type,
-        total: sql<number>`sum(${cashTransactions.amount})`.mapWith(Number),
-      })
-      .from(cashTransactions)
-      .innerJoin(
-        cashCategories,
-        eq(cashCategories.id, cashTransactions.categoryId),
-      )
-      .where(
-        scope.where(
-          cashTransactions,
-          isNull(cashTransactions.cancelledAt),
-          gte(cashTransactions.transactionDate, input.startDate),
-          lte(cashTransactions.transactionDate, input.endDate),
-        ),
-      )
-      .groupBy(
-        cashTransactions.categoryId,
-        cashCategories.name,
-        cashTransactions.type,
-      )
-      .orderBy(
-        asc(cashTransactions.type),
-        sql`sum(${cashTransactions.amount}) desc`,
-        asc(cashCategories.name),
+  const byCategory = await db
+    .select({
+      categoryId: cashTransactions.categoryId,
+      categoryName: cashCategories.name,
+      type: cashTransactions.type,
+      total: sql<number>`sum(${cashTransactions.amount})`.mapWith(Number),
+    })
+    .from(cashTransactions)
+    .innerJoin(
+      cashCategories,
+      eq(cashCategories.id, cashTransactions.categoryId),
+    )
+    .where(activePeriod)
+    .groupBy(
+      cashTransactions.categoryId,
+      cashCategories.name,
+      cashTransactions.type,
+    )
+    .orderBy(
+      asc(cashTransactions.type),
+      sql`sum(${cashTransactions.amount}) desc`,
+      asc(cashCategories.name),
+    );
+  const monthly = await db
+    .select({
+      month: monthExpression,
+      totalIn: sql<number>`coalesce(sum(case when ${cashTransactions.type} in ('kas_rutin', 'income') then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
+        Number,
       ),
-    db
-      .select({
-        month: monthExpression,
-        totalIn: sql<number>`coalesce(sum(case when ${cashTransactions.type} in ('kas_rutin', 'income') then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
-          Number,
-        ),
-        totalOut: sql<number>`coalesce(sum(case when ${cashTransactions.type} = 'expense' then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
-          Number,
-        ),
-      })
-      .from(cashTransactions)
-      .where(
-        scope.where(
-          cashTransactions,
-          isNull(cashTransactions.cancelledAt),
-          gte(cashTransactions.transactionDate, input.startDate),
-          lte(cashTransactions.transactionDate, input.endDate),
-        ),
-      )
-      .groupBy(monthExpression)
-      .orderBy(asc(monthExpression)),
-  ]);
+      totalOut: sql<number>`coalesce(sum(case when ${cashTransactions.type} = 'expense' then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
+        Number,
+      ),
+    })
+    .from(cashTransactions)
+    .where(activePeriod)
+    .groupBy(monthExpression)
+    .orderBy(asc(monthExpression));
 
   return {
     startDate: input.startDate,

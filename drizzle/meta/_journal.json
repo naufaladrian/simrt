@@ -64,6 +64,13 @@
       "when": 1797410284532,
       "tag": "0008_cash_transaction_period_month",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797421634528,
+      "tag": "0009_cash_active_group_date",
+      "breakpoints": true
     }
   ]
 }

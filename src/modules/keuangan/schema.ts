@@ -148,6 +148,9 @@ export const cashTransactions = pgTable(
       table.createdAt,
       table.id,
     ),
+    index("cash_transactions_active_group_date_idx")
+      .on(table.orgId, table.groupId, table.transactionDate)
+      .where(sql`${table.cancelledAt} is null`),
     index("cash_transactions_org_id_group_id_category_id_idx").on(
       table.orgId,
       table.groupId,

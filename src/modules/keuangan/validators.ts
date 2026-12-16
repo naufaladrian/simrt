@@ -11,7 +11,7 @@ const emptyToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
 const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
-const monthPattern = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const monthPattern = /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/;
 
 function isValidDateString(value: string): boolean {
   const match = datePattern.exec(value);
@@ -121,10 +121,10 @@ export const transactionIdSchema = z.object({
 export const trackingTransactionListSchema = z.object({
   categoryId: z.uuid({ error: "Kategori tidak ditemukan." }),
   year: z
-    .number({ error: "Tahun tracking tidak valid." })
-    .int({ error: "Tahun tracking tidak valid." })
-    .min(2000, "Tahun tracking tidak valid.")
-    .max(2100, "Tahun tracking tidak valid."),
+    .number({ error: "Tahun pemantauan iuran tidak valid." })
+    .int({ error: "Tahun pemantauan iuran tidak valid." })
+    .min(2000, "Tahun pemantauan iuran tidak valid.")
+    .max(2100, "Tahun pemantauan iuran tidak valid."),
 });
 
 export const cancelTransactionSchema = transactionIdSchema.extend({

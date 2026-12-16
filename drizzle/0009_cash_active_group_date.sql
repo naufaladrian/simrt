@@ -1,0 +1,1 @@
+CREATE INDEX "cash_transactions_active_group_date_idx" ON "cash_transactions" USING btree ("org_id","group_id","transaction_date") WHERE "cash_transactions"."cancelled_at" is null;
