@@ -119,6 +119,7 @@ export const transactionIdSchema = z.object({
 });
 
 export const trackingTransactionListSchema = z.object({
+  categoryId: z.uuid({ error: "Kategori tidak ditemukan." }),
   year: z
     .number({ error: "Tahun tracking tidak valid." })
     .int({ error: "Tahun tracking tidak valid." })

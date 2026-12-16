@@ -1052,9 +1052,24 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
       readResult(await getTransaction({ id: income.id })).periodMonth,
     ).toBeNull();
 
+    const otherCategory = await createCategory(
+      tokenA,
+      `Kas Pembanding ${randomUUID().slice(0, 6)}`,
+      "kas_rutin",
+    );
+    readResult(
+      await createTransaction(tokenA, {
+        type: "kas_rutin",
+        categoryId: otherCategory.id,
+        residentId: resident.id,
+        amount: 35000,
+        transactionDate: "2026-10-05",
+      }),
+    );
+
     const tracking2026 = readResult(
-      await listTrackingTransactions({ year: 2026 }),
-    ).filter((row) => row.categoryId === category.id);
+      await listTrackingTransactions({ year: 2026, categoryId: category.id }),
+    );
     expect(tracking2026).toHaveLength(2);
     expect(tracking2026.map((row) => row.periodMonth)).toEqual([
       "2026-10-01",
@@ -1062,10 +1077,11 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     ]);
 
     expect(
-      readResult(await listTrackingTransactions({ year: 2027 })).filter(
-        (row) => row.categoryId === category.id,
+      readResult(
+        await listTrackingTransactions({ year: 2027, categoryId: category.id }),
       ),
     ).toHaveLength(0);
+    expectFieldError(await listTrackingTransactions({ year: 2026 }), "categoryId");
   });
 
   it("membatalkan transaksi sekali saja dan mengecualikannya dari saldo serta laporan", async () => {
@@ -1605,6 +1621,9 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
       getTransaction({ id: transaction.id }),
     ).resolves.toMatchObject(forbidden);
     await expect(listCashCategories({})).resolves.toMatchObject(forbidden);
+    await expect(
+      listTrackingTransactions({ year: 2026, categoryId: category.id }),
+    ).resolves.toMatchObject(forbidden);
     await expect(listResidentOptions({})).resolves.toMatchObject(forbidden);
     await expect(getCashSummary({})).resolves.toMatchObject(forbidden);
     await expect(

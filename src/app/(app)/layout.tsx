@@ -21,12 +21,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
         <Sidebar />
 
-        <div className="lg:pl-64">
+        <div className="lg:pl-64 print:pl-0">
           <AppHeader groupName={groupName} />
           <main
             id="konten-utama"
             tabIndex={-1}
-            className="mx-auto w-full max-w-6xl scroll-mt-16 px-4 pt-6 pb-28 sm:px-6 lg:px-8 lg:pb-10"
+            className="mx-auto w-full max-w-6xl scroll-mt-16 px-4 pt-6 pb-28 sm:px-6 lg:px-8 lg:pb-10 print:pb-0"
           >
             {children}
           </main>

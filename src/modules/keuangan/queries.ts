@@ -324,6 +324,7 @@ const listTrackingTransactionsAction = secureAction({
         scope.where(
           cashTransactions,
           eq(cashTransactions.type, "kas_rutin"),
+          eq(cashTransactions.categoryId, input.categoryId),
           isNull(cashTransactions.cancelledAt),
           gte(cashTransactions.periodMonth, `${input.year}-01-01`),
           lte(cashTransactions.periodMonth, `${input.year}-12-31`),

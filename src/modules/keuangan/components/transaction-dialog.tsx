@@ -55,6 +55,7 @@ export function TransactionDialog({
   defaultType: CashTransactionType;
   today: string;
   prefill?: {
+    categoryId?: string;
     residentId?: string;
     transactionDate?: string;
     periodMonth?: string;
@@ -78,7 +79,10 @@ export function TransactionDialog({
   const [pending, startTransition] = useTransition();
   const [type, setType] = useState<CashTransactionType>(initialType);
   const [categoryId, setCategoryId] = useState(
-    transaction?.categoryId ?? initialActiveCategories[0]?.id ?? "",
+    transaction?.categoryId ??
+      initialActiveCategories.find((category) => category.id === prefill?.categoryId)?.id ??
+      initialActiveCategories[0]?.id ??
+      "",
   );
   const [residentId, setResidentId] = useState(
     transaction?.residentId ??

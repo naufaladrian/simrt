@@ -108,6 +108,7 @@ export type CashBookProps = {
   canExport: boolean;
   today: string;
   tracking: CashTrackingData | null;
+  trackingCategory?: CashCategory;
   trackingError: string | null;
   trackingYear: number;
 };
@@ -130,6 +131,7 @@ export function CashBook({
   canExport,
   today,
   tracking,
+  trackingCategory,
   trackingError,
   trackingYear,
 }: CashBookProps) {
@@ -173,13 +175,6 @@ export function CashBook({
           category.type === listType && category.archivedAt == null,
       )
     : [];
-  const trackingCategory = categories.some(
-    (category) =>
-      category.id === filters.kategori && category.type === "kas_rutin",
-  )
-    ? filters.kategori
-    : "";
-
   return (
     <section className="space-y-5">
       <PageHeader
@@ -259,22 +254,27 @@ export function CashBook({
               >
                 {trackingError}
               </p>
-            ) : tracking ? (
+            ) : tracking && trackingCategory ? (
               <CashTracking
                 tracking={tracking}
                 today={today}
-                canAdd={canAdd}
+                canAdd={canAdd && trackingCategory.archivedAt == null}
                 categories={categories.filter(
                   (category) => category.type === "kas_rutin",
                 )}
                 filters={{
                   dari: filters.dari,
                   sampai: filters.sampai,
-                  kategori: trackingCategory,
+                  kategori: trackingCategory.id,
                   cari: filters.cari,
                 }}
               />
-            ) : null
+            ) : (
+              <EmptyState
+                title="Belum ada kategori iuran"
+                description="Tambahkan kategori kas rutin untuk melihat pembayaran iuran per warga."
+              />
+            )
           ) : (
             <ListInfoBanner type={listType} transactions={transactions} />
           )}

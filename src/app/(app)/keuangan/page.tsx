@@ -179,6 +179,14 @@ export default async function KeuanganPage({
           ? "archive"
           : null;
 
+  const categoriesPromise = listCashCategories({});
+  const trackingCategoryPromise = categoriesPromise.then((result) => {
+    if (tab !== "kas" || !result.ok) return undefined;
+    const categories = result.data.filter((category) => category.type === "kas_rutin");
+    // Daftar kategori diurutkan dengan kategori aktif terlebih dahulu.
+    return categories.find((category) => category.id === kategori) ?? categories[0];
+  });
+
   const [
     summaryResult,
     categoriesResult,
@@ -186,11 +194,12 @@ export default async function KeuanganPage({
     reportResult,
     residentsResult,
     detailResult,
+    trackingCategory,
     trackingResidentsResult,
     trackingTransactionsResult,
   ] = await Promise.all([
     getCashSummary({}),
-    listCashCategories({}),
+    categoriesPromise,
     listType
       ? listTransactions({
           type: listType,
@@ -210,10 +219,15 @@ export default async function KeuanganPage({
     (transactionMode === "detail" || transactionMode === "cancel") && id
       ? getTransaction({ id })
       : Promise.resolve(null),
-    tab === "kas" ? listActiveResidents({}) : Promise.resolve(null),
-    tab === "kas"
-      ? listTrackingTransactions({ year: trackingYear })
-      : Promise.resolve(null),
+    trackingCategoryPromise,
+    trackingCategoryPromise.then((category) =>
+      category ? listActiveResidents({}) : null,
+    ),
+    trackingCategoryPromise.then((category) =>
+      category
+        ? listTrackingTransactions({ year: trackingYear, categoryId: category.id })
+        : null,
+    ),
   ]);
 
   const baseState = {
@@ -227,31 +241,9 @@ export default async function KeuanganPage({
   const closeHref = keuanganHref(baseState);
   const headerTitle = `Keuangan ${orgName}`;
   const headerDescription = `Kelola iuran, pemasukan, pengeluaran, dan laporan kas ${groupName}.`;
-  const trackingCategoryId =
-    tab === "kas" &&
-    categoriesResult.ok &&
-    categoriesResult.data.some(
-      (category) => category.id === kategori && category.type === "kas_rutin",
-    )
-      ? kategori
-      : "";
-  const kasRutinCategories = categoriesResult.ok
-    ? categoriesResult.data.filter((category) => category.type === "kas_rutin")
-    : [];
-  const trackingStartMonth = trackingCategoryId
-    ? (kasRutinCategories.find((category) => category.id === trackingCategoryId)
-        ?.metadata.duesStartMonth ?? null)
-    : (kasRutinCategories
-        .map((category) => category.metadata.duesStartMonth)
-        .filter(
-          (value): value is string =>
-            typeof value === "string" && value.length > 0,
-        )
-        .sort()[0] ?? null);
-
   let tracking: CashTrackingData | null = null;
   let trackingError: string | null = null;
-  if (tab === "kas") {
+  if (trackingCategory) {
     if (trackingResidentsResult && !trackingResidentsResult.ok) {
       trackingError = resultMessage(trackingResidentsResult);
     } else if (
@@ -268,8 +260,7 @@ export default async function KeuanganPage({
         today,
         residents: trackingResidentsResult.data,
         transactions: trackingTransactionsResult.data,
-        categoryId: trackingCategoryId || undefined,
-        startMonth: trackingStartMonth,
+        startMonth: trackingCategory.metadata.duesStartMonth,
       });
     }
   }
@@ -314,6 +305,7 @@ export default async function KeuanganPage({
   const prefillTransaction =
     transactionMode === "create"
       ? {
+          categoryId: trackingCategory?.archivedAt == null ? trackingCategory?.id : undefined,
           residentId: prefillResidentId,
           transactionDate: tanggal || undefined,
           periodMonth: periode || undefined,
@@ -350,13 +342,14 @@ export default async function KeuanganPage({
         canExport={canExport}
         today={today}
         tracking={tracking}
+        trackingCategory={trackingCategory}
         trackingError={trackingError}
         trackingYear={trackingYear}
       />
 
       {transactionMode === "create" && (
         <TransactionDialog
-          key={`create-${defaultTransactionType}-${prefillResidentId ?? ""}-${tanggal}-${periode}`}
+          key={`create-${defaultTransactionType}-${prefillTransaction?.categoryId ?? ""}-${prefillResidentId ?? ""}-${tanggal}-${periode}`}
           initialMode="create"
           transaction={null}
           categories={categories}

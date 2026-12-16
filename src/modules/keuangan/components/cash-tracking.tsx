@@ -62,7 +62,7 @@ export function CashTracking({
     tahun: String(tracking.year),
     dari: filters.dari || undefined,
     sampai: filters.sampai || undefined,
-    kategori: filters.kategori || undefined,
+    kategori: filters.kategori,
     cari: filters.cari || undefined,
   };
 
@@ -207,7 +207,7 @@ export function CashTracking({
                   router.push(
                     keuanganHref({
                       ...hrefState,
-                      kategori: nextCategory || undefined,
+                      kategori: nextCategory,
                     }),
                     { scroll: false },
                   );
@@ -217,7 +217,6 @@ export function CashTracking({
               className="min-h-11 max-w-52 rounded-md border border-neutral-300 bg-white px-3 text-sm disabled:opacity-60"
               aria-label="Filter kategori kas rutin"
             >
-              <option value="">Semua Kategori</option>
               {categories.map((category) => (
                 <option key={category.id} value={category.id}>
                   {category.name}
