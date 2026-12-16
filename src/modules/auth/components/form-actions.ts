@@ -1,8 +1,14 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import type { ActionFieldErrors } from "@/lib/errors";
-import { loginAction, logoutAction, registerOrganizationAction } from "../actions";
+import {
+  createFirstGroupAdminAction,
+  loginAction,
+  logoutAction,
+  registerOrganizationAction,
+} from "../actions";
 
 function readField(formData: FormData, name: string): string {
   const value = formData.get(name);
@@ -74,6 +80,42 @@ export async function submitRegistration(
     result.data.sessionStarted ? "/beranda" : "/masuk?terdaftar=1",
     RedirectType.replace,
   );
+}
+
+type FirstGroupAdminFormState =
+  | { ok: true; username: string }
+  | {
+      ok: false;
+      error: string;
+      fieldErrors?: ActionFieldErrors;
+      values: { name: string; username: string };
+    }
+  | null;
+
+export async function submitFirstGroupAdmin(
+  _previous: FirstGroupAdminFormState,
+  formData: FormData,
+): Promise<FirstGroupAdminFormState> {
+  const values = {
+    name: readField(formData, "name"),
+    username: readField(formData, "username"),
+  };
+  const result = await createFirstGroupAdminAction({
+    ...values,
+    password: readField(formData, "password"),
+  });
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: result.error,
+      fieldErrors: result.fieldErrors,
+      values,
+    };
+  }
+
+  revalidatePath("/pengaturan");
+  return { ok: true, username: result.data.username };
 }
 
 export async function submitLogout(): Promise<string | null> {

@@ -29,11 +29,22 @@ export type SecureActionContext<TInput> = {
   db: DbExecutor;
 };
 
+type SecureActionError = {
+  error: string;
+  code?: string;
+};
+
 type SecureActionBase<TInput> = {
   module: PermissionModule;
   action: PermissionAction;
   schema: ZodType<TInput>;
   allowMustChangePassword?: boolean;
+  /**
+   * Memetakan error domain yang sudah dikenal menjadi hasil terstruktur tanpa
+   * membocorkan detail internal. Error yang tidak dipetakan tetap menjadi
+   * INTERNAL dan hanya dicatat nama jenisnya.
+   */
+  mapError?: (error: unknown) => SecureActionError | null;
 };
 
 export type ReadActionConfig<TInput, TData> = SecureActionBase<TInput> & {
@@ -156,6 +167,12 @@ export function secureAction<TInput, TData>(
 
       return { ok: true, data };
     } catch (error) {
+      const mappedError = config.mapError?.(error);
+
+      if (mappedError) {
+        return { ok: false, ...mappedError };
+      }
+
       // Log ringkas tanpa data pengguna; pesan asli tidak diteruskan ke UI.
       console.error(
         "secureAction gagal:",

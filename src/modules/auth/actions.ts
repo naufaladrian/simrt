@@ -15,6 +15,10 @@ import {
   insertSession,
   setSessionCookie,
 } from "@/lib/session";
+import {
+  firstGroupAdminAction,
+  type FirstGroupAdminData,
+} from "./first-group-admin";
 import { hashPassword, verifyPassword } from "./password";
 import { consumeAttempt, resetRateLimit } from "./rate-limit";
 import {
@@ -245,6 +249,16 @@ export async function loginAction(input: {
       code: "INTERNAL",
     };
   }
+}
+
+/**
+ * Membuat Super Admin pertama untuk kelompok pasangan di RT yang sama.
+ * RT dan kelompok asal selalu diambil dari sesi, bukan dari input klien.
+ */
+export async function createFirstGroupAdminAction(
+  input: unknown,
+): Promise<ActionResult<FirstGroupAdminData>> {
+  return firstGroupAdminAction(input);
 }
 
 export type LogoutResult =

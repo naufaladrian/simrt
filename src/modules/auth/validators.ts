@@ -41,6 +41,18 @@ export const usernameSchema = z
     "Username hanya boleh berisi huruf, angka, titik, garis bawah, atau strip.",
   );
 
+export const firstGroupAdminSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama admin wajib diisi.")
+    .max(120, "Nama admin terlalu panjang."),
+  username: usernameSchema,
+  password: passwordSchema,
+});
+
+export type FirstGroupAdminInput = z.infer<typeof firstGroupAdminSchema>;
+
 export const loginSchema = z.object({
   username: usernameSchema,
   password: z
