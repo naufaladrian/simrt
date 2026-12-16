@@ -36,6 +36,13 @@
       "when": 1797345374898,
       "tag": "0004_auth_group_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797349352780,
+      "tag": "0005_wild_morlocks",
+      "breakpoints": true
     }
   ]
 }
