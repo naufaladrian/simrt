@@ -72,6 +72,23 @@ it("meneruskan kelompok dan mengembalikan input nonrahasia saat pendaftaran gaga
   expect(redirect).not.toHaveBeenCalled();
 });
 
+it("meneruskan penutupan pendaftaran agar formulir menawarkan tautan masuk", async () => {
+  const error = "RT sudah terdaftar. Silakan masuk dengan akun pengurus.";
+  vi.mocked(registerOrganizationAction).mockResolvedValue({
+    ok: false,
+    error,
+    code: "REGISTRATION_CLOSED",
+  });
+
+  const data = formData({ ...registrationFields, "admin.password": "input-uji" });
+  await expect(submitRegistration(null, data)).resolves.toEqual({
+    error,
+    values: registrationFields,
+    registrationClosed: true,
+  });
+  expect(redirect).not.toHaveBeenCalled();
+});
+
 it.each([
   [true, "/beranda"],
   [false, "/masuk?terdaftar=1"],

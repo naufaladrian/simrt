@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { AuthInput } from "./auth-input";
@@ -22,9 +23,19 @@ export function RegistrationForm() {
   return (
     <form action={formAction} className="space-y-5">
       {state && (
-        <p role="alert" className="rounded-md bg-danger-bg p-3 text-sm text-danger">
-          {state.error} {state.fieldErrors?._form?.join(" ")}
-        </p>
+        <div role="alert" className="rounded-md bg-danger-bg p-3 text-sm text-danger">
+          <p>
+            {state.error} {state.fieldErrors?._form?.join(" ")}
+          </p>
+          {state.registrationClosed ? (
+            <Link
+              href="/masuk"
+              className="mt-1 inline-flex min-h-11 items-center font-semibold underline"
+            >
+              Masuk
+            </Link>
+          ) : null}
+        </div>
       )}
 
       <fieldset disabled={pending} className="space-y-3">

@@ -17,6 +17,7 @@ import type { ActionResult } from "@/lib/errors";
 import { groupScoped, scoped } from "@/lib/scope";
 import { registerOrganization } from "@/modules/auth/register";
 import { requireTestDatabase } from "@/test/db";
+import { createOrganizationFixture } from "@/test/organizations";
 import { cancelCashTransaction, createCashTransaction } from "./actions";
 import { PublicPortal } from "./components/public-cash-portal";
 import {
@@ -156,6 +157,7 @@ describeWithDatabase("ringkasan kas publik", () => {
     );
     expect(html).toContain("RT belum terdaftar");
     expect(html).toContain('href="/daftar"');
+    expect(html).toContain("Daftarkan RT");
   });
 
   it("mengagregasi kas kedua kelompok tanpa membocorkan data sensitif", async () => {
@@ -381,6 +383,7 @@ describeWithDatabase("ringkasan kas publik", () => {
     expect(html).toContain("Rp 0");
     expect(html).not.toContain(residentName);
     expect(html).not.toContain("Catatan rahasia kas");
+    expect(html).not.toContain('href="/daftar"');
   });
 
   it("memperbarui ringkasan publik setelah transaksi dibatalkan", async () => {
@@ -429,18 +432,16 @@ describeWithDatabase("ringkasan kas publik", () => {
   });
 
   it("menampilkan state tidak dapat ditentukan saat lebih dari satu RT", async () => {
-    const registeredB = readResult(
-      await registerOrganization({
-        orgName: "RT Lain Uji",
-        rt: "099",
-        rw: "098",
-        admin: {
-          name: "Admin Lain",
-          username: `admin-lain-${randomUUID().slice(0, 8)}`,
-          password: PASSWORD,
-        },
-      }),
-    );
+    const registeredB = await createOrganizationFixture(connection.db, {
+      orgName: "RT Lain Uji",
+      slug: `rt-lain-uji-${randomUUID().slice(0, 8)}`,
+      rt: "099",
+      rw: "098",
+      admin: {
+        name: "Admin Lain",
+        username: `admin-lain-${randomUUID().slice(0, 8)}`,
+      },
+    });
 
     mocks.cookie.value = registeredB.sessionToken;
     await expect(getPublicCashPortal()).resolves.toEqual({
@@ -453,5 +454,6 @@ describeWithDatabase("ringkasan kas publik", () => {
     expect(html).toContain("Halaman publik tidak dapat ditentukan");
     expect(html).not.toContain("RT Publik Uji");
     expect(html).not.toContain("RT Lain Uji");
+    expect(html).not.toContain('href="/daftar"');
   });
 });

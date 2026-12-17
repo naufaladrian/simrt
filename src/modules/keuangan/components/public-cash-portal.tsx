@@ -222,7 +222,7 @@ export function PublicPortal({ state }: { state: PublicPortalState }) {
             description="Belum ada RT yang terdaftar di aplikasi ini. Daftarkan RT terlebih dahulu untuk menampilkan halaman publik."
             action={
               <Link href="/daftar" className={buttonClasses()}>
-                Daftar RT
+                Daftarkan RT
               </Link>
             }
           />

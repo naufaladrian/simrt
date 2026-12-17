@@ -1,6 +1,7 @@
 "use server";
 
 import { eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import type { ZodError } from "zod";
 import { getDb } from "@/db";
@@ -375,6 +376,9 @@ export async function registerOrganizationAction(
     if (!result.ok) {
       return { ok: false, error: result.error, code: result.code };
     }
+
+    // Pendaftaran menutup akses formulir dan tautan pendaftaran di semua rute.
+    revalidatePath("/", "layout");
 
     try {
       await setSessionCookie(

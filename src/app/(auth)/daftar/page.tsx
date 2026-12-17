@@ -1,10 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { isRegistrationOpen } from "@/modules/auth/queries";
 import { RegistrationForm } from "@/modules/auth/components/registration-form";
 
 export const metadata: Metadata = { title: "Daftar RT" };
+export const instant = false;
 
-export default function RegistrationPage() {
+export default async function RegistrationPage() {
+  await connection();
+
+  if (!(await isRegistrationOpen())) {
+    redirect("/");
+  }
+
   return (
     <>
       <h1 className="mb-2 text-2xl font-bold text-neutral-900">Daftar RT</h1>

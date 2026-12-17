@@ -19,8 +19,8 @@ import {
 import type { ActionResult } from "@/lib/errors";
 import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
-import { registerOrganization } from "@/modules/auth/register";
 import { requireTestDatabase } from "@/test/db";
+import { createOrganizationFixture } from "@/test/organizations";
 import {
   archiveCashCategory,
   cancelCashTransaction,
@@ -114,18 +114,16 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
   async function register(tag: string) {
     const suffix = randomUUID().slice(0, 8);
     const adminName = `Admin Uji ${tag}`;
-    const result = readResult(
-      await registerOrganization({
-        orgName: `RT Keuangan Uji ${tag} ${suffix}`,
-        rt: "101",
-        rw: "102",
-        admin: {
-          name: adminName,
-          username: `keu-${tag}-${suffix}`,
-          password: "KataSandi123",
-        },
-      }),
-    );
+    const result = await createOrganizationFixture(connection.db, {
+      orgName: `RT Keuangan Uji ${tag} ${suffix}`,
+      slug: `rt-keuangan-${tag}-${suffix}`,
+      rt: "101",
+      rw: "102",
+      admin: {
+        name: adminName,
+        username: `keu-${tag}-${suffix}`,
+      },
+    });
     orgIds.push(result.orgId);
     return { ...result, adminName };
   }

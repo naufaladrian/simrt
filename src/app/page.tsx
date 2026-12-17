@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 
 import {
   PublicPortal,
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 export const instant = false;
 
 export default async function PublicHomePage() {
+  await connection();
   let state: PublicPortalState;
 
   try {

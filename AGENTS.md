@@ -66,7 +66,7 @@ Aturan impor:
   - Keunikan data dibuat per organisasi (mis. unique `(org_id, nik)`), kecuali yang memang harus global: `username` pengguna dan `slug` halaman publik.
   - Pendaftaran RT baru membuat organisasi, peran bawaan (Super Admin, Sekretaris, Bendahara, Seksi Kegiatan), kategori bawaan, dan akun Super Admin dalam **satu transaksi database**.
   - Halaman publik diakses lewat `/` dan hanya membaca organisasi tunggal. Bila belum ada organisasi atau ada lebih dari satu, jangan tampilkan data organisasi mana pun.
-  - Setelah organisasi pertama terdaftar, pendaftaran organisasi baru harus ditutup di server. Mekanisme ini masih perlu diimplementasikan; jangan menganggapnya sudah tersedia.
+  - Pembatasan registrasi satu kali sudah diterapkan: `registerOrganization` mengambil advisory lock transaksi PostgreSQL sebelum memeriksa `organizations`, menolak pendaftaran berikutnya dengan `REGISTRATION_CLOSED`, dan `/daftar` mengalihkan ke `/` setelah organisasi ada.
   - Setiap modul wajib punya test isolasi: pengguna organisasi A tidak dapat membaca atau mengubah data organisasi B.
 - Semua query tabel bisnis ber-`org_id` memakai helper `scoped(orgId)` dari `lib/scope.ts`; `orgId` selalu berasal dari sesi, bukan input klien.
   - `scoped(orgId).where(tabel, ...kondisi)` selalu menambahkan `org_id` sebelum kondisi tambahan.

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   headers: vi.fn(),
   cookies: vi.fn(),
+  revalidatePath: vi.fn(),
   getSession: vi.fn(),
   getSessionToken: vi.fn(),
   createSession: vi.fn(),
@@ -21,6 +22,9 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
+}));
+vi.mock("next/cache", () => ({
+  revalidatePath: mocks.revalidatePath,
 }));
 vi.mock("@/lib/session", () => ({
   getSession: mocks.getSession,
@@ -180,6 +184,39 @@ describe("guarded server actions", () => {
         expect.any(Object),
       );
       expect(mocks.registerOrganization).toHaveBeenCalledOnce();
+      expect(mocks.revalidatePath).toHaveBeenCalledWith("/", "layout");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("registerOrganizationAction meneruskan penolakan REGISTRATION_CLOSED tanpa membuat sesi", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    mocks.registerOrganization.mockResolvedValue({
+      ok: false,
+      error: "RT sudah terdaftar. Silakan masuk dengan akun pengurus.",
+      code: "REGISTRATION_CLOSED",
+    });
+
+    try {
+      const result = await registerOrganizationAction({
+        orgName: "RT 02",
+        rt: "002",
+        rw: "003",
+        admin: {
+          name: "Admin",
+          username: "admin.rt02",
+          password: "KataSandi123",
+        },
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        error: "RT sudah terdaftar. Silakan masuk dengan akun pengurus.",
+        code: "REGISTRATION_CLOSED",
+      });
+      expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();
     }

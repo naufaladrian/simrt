@@ -1,9 +1,9 @@
 import "server-only";
 
 import { randomInt } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { getDb } from "@/db";
+import { getDb, type Database } from "@/db";
 import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
 import { getDefaultRoles } from "./default-roles";
@@ -34,6 +34,12 @@ const MAX_SLUG_ATTEMPTS = 10;
 const SLUG_CONFLICT_MESSAGE =
   "Alamat halaman untuk RT ini sudah dipakai. Coba nama lain.";
 const SLUG_SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+// Kunci advisory lock transaksi PostgreSQL untuk menyerialkan pendaftaran
+// organisasi pertama lintas koneksi. Lock otomatis dilepas saat commit/rollback.
+const REGISTRATION_ADVISORY_LOCK_KEY = 7263549081234567;
+export const REGISTRATION_CLOSED_MESSAGE =
+  "RT sudah terdaftar. Silakan masuk dengan akun pengurus.";
 
 function randomSlugSuffix(): string {
   return Array.from(
@@ -91,13 +97,25 @@ export type RegisterOrganizationResult =
   | {
       ok: false;
       error: string;
-      code: "VALIDATION" | "USERNAME_TAKEN" | "SLUG_CONFLICT" | "INTERNAL";
+      code:
+        | "VALIDATION"
+        | "USERNAME_TAKEN"
+        | "SLUG_CONFLICT"
+        | "REGISTRATION_CLOSED"
+        | "INTERNAL";
     };
 
 class UsernameTakenError extends Error {
   constructor() {
     super("Username sudah digunakan");
     this.name = "UsernameTakenError";
+  }
+}
+
+class RegistrationClosedError extends Error {
+  constructor() {
+    super("Pendaftaran organisasi sudah ditutup");
+    this.name = "RegistrationClosedError";
   }
 }
 
@@ -161,6 +179,7 @@ function registrationFailure(error: unknown): RegisterOrganizationResult {
  */
 export async function registerOrganization(
   input: unknown,
+  database?: Database,
 ): Promise<RegisterOrganizationResult> {
   const parsed = registerOrganizationSchema.safeParse(input);
 
@@ -174,7 +193,7 @@ export async function registerOrganization(
 
   const data = parsed.data;
   const passwordHash = await hashPassword(data.admin.password);
-  const db = getDb();
+  const db = database ?? getDb();
 
   // Ulangi bentrok slug akibat dua pendaftaran bersamaan. Setelah bentrokan
   // pertama, tambahkan akhiran acak agar peluang bentrok berikutnya kecil.
@@ -186,6 +205,22 @@ export async function registerOrganization(
 
     try {
       const created = await db.transaction(async (tx) => {
+        // Serialkan pemeriksaan organisasi pertama lintas koneksi. Di level
+        // READ COMMITTED, SELECT setelah lock menunggu melihat transaksi
+        // pendaftar sebelumnya yang sudah commit.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(${REGISTRATION_ADVISORY_LOCK_KEY}::bigint)`,
+        );
+
+        const [existingOrganization] = await tx
+          .select({ id: organizations.id })
+          .from(organizations)
+          .limit(1);
+
+        if (existingOrganization) {
+          throw new RegistrationClosedError();
+        }
+
         const [existingUser] = await tx
           .select({ id: users.id })
           .from(users)
@@ -308,6 +343,14 @@ export async function registerOrganization(
 
       return { ok: true, data: created };
     } catch (error) {
+      if (error instanceof RegistrationClosedError) {
+        return {
+          ok: false,
+          error: REGISTRATION_CLOSED_MESSAGE,
+          code: "REGISTRATION_CLOSED",
+        };
+      }
+
       if (error instanceof UsernameTakenError) {
         return {
           ok: false,

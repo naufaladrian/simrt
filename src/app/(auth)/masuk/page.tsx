@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
 import { LoginForm } from "@/modules/auth/components/login-form";
+import { isRegistrationOpen } from "@/modules/auth/queries";
 
 export const metadata: Metadata = { title: "Masuk" };
 export const instant = false;
@@ -16,7 +17,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     redirect("/beranda");
   }
 
-  const { terdaftar } = await searchParams;
+  const [{ terdaftar }, registrationOpen] = await Promise.all([
+    searchParams,
+    isRegistrationOpen(),
+  ]);
 
   return (
     <>
@@ -30,12 +34,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
         </p>
       )}
       <LoginForm />
-      <p className="mt-2 text-sm text-neutral-600">
-        Belum mendaftarkan RT?{" "}
-        <Link href="/daftar" className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline">
-          Daftarkan RT
-        </Link>
-      </p>
+      {registrationOpen && (
+        <p className="mt-2 text-sm text-neutral-600">
+          Belum mendaftarkan RT?{" "}
+          <Link href="/daftar" className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline">
+            Daftarkan RT
+          </Link>
+        </p>
+      )}
     </>
   );
 }

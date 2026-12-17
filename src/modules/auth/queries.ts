@@ -5,7 +5,17 @@ import { getDb } from "@/db";
 import { getSessionPermissions } from "@/lib/permissions";
 import { groupScoped, scoped } from "@/lib/scope";
 import type { Session } from "@/lib/session";
-import { groups, roles, users } from "./schema";
+import { groups, organizations, roles, users } from "./schema";
+
+/** Registrasi hanya terbuka saat belum ada organisasi sama sekali. */
+export async function isRegistrationOpen(): Promise<boolean> {
+  const [organization] = await getDb()
+    .select({ id: organizations.id })
+    .from(organizations)
+    .limit(1);
+
+  return organization === undefined;
+}
 
 export async function getSessionGroupName(session: Session): Promise<string> {
   const { orgId, groupId } = session.user;

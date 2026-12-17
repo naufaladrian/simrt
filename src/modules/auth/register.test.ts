@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray, isNull, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   setDatabaseForTests,
   type Database,
@@ -9,9 +9,18 @@ import {
 import { createDatabase } from "@/db/client";
 import { scoped } from "@/lib/scope";
 import { requireTestDatabase } from "@/test/db";
+import {
+  createTemporaryDatabase,
+  dropTemporaryDatabase,
+  type TemporaryDatabase,
+} from "@/test/temporary-database";
 import { getDefaultRoles } from "./default-roles";
 import { verifyPassword } from "./password";
-import { registerOrganization } from "./register";
+import {
+  REGISTRATION_CLOSED_MESSAGE,
+  registerOrganization,
+  type RegisterOrganizationResult,
+} from "./register";
 import {
   auditLogs,
   groups,
@@ -112,33 +121,48 @@ async function dropUserConflictTrigger(
 
 describeWithDatabase("registerOrganization", () => {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
-  const createdOrgIds: string[] = [];
+  let temporary: TemporaryDatabase;
   let connection: DatabaseConnection;
   let db: Database;
 
-  beforeAll(() => {
-    connection = createDatabase(testDatabaseUrl as string);
+  beforeAll(async () => {
+    temporary = await createTemporaryDatabase(
+      testDatabaseUrl as string,
+      "simrt_register",
+    );
+    connection = temporary.connection;
     setDatabaseForTests(connection);
     db = connection.db;
   });
 
-  afterAll(async () => {
-    if (createdOrgIds.length > 0) {
-      await db.delete(auditLogs).where(inArray(auditLogs.orgId, createdOrgIds));
-      await db.delete(sessions).where(inArray(sessions.orgId, createdOrgIds));
-      await db.delete(users).where(inArray(users.orgId, createdOrgIds));
-      await db
-        .delete(rolePermissions)
-        .where(inArray(rolePermissions.orgId, createdOrgIds));
-      await db.delete(roles).where(inArray(roles.orgId, createdOrgIds));
-      await db.delete(groups).where(inArray(groups.orgId, createdOrgIds));
-      await db
-        .delete(organizations)
-        .where(inArray(organizations.id, createdOrgIds));
-    }
+  beforeEach(async () => {
+    // Setiap test dimulai dari database kosong agar registrasi pertama terbuka.
+    await db.execute(
+      sql.raw(`
+        TRUNCATE TABLE
+          audit_logs,
+          sessions,
+          users,
+          role_permissions,
+          roles,
+          groups,
+          organizations,
+          cash_transactions,
+          cash_categories,
+          residents,
+          rate_limits
+        RESTART IDENTITY CASCADE
+      `),
+    );
+  });
 
+  afterAll(async () => {
     setDatabaseForTests(undefined);
     await connection.pool.end();
+    await dropTemporaryDatabase(
+      testDatabaseUrl as string,
+      temporary.databaseName,
+    );
   });
 
   it.each([
@@ -164,7 +188,6 @@ describeWithDatabase("registerOrganization", () => {
     if (!result.ok) {
       throw new Error(result.error);
     }
-    createdOrgIds.push(result.data.orgId);
 
     const [org] = await db
       .select()
@@ -255,12 +278,106 @@ describeWithDatabase("registerOrganization", () => {
     if (!result.ok) {
       throw new Error(result.error);
     }
-    createdOrgIds.push(result.data.orgId);
 
     expect(result.data.slug).toBe("rt-040-rw-041");
   });
 
-  it("rollback penuh saat pembuatan kelompok gagal", async () => {
+  it("menolak pendaftaran kedua tanpa membuat organisasi, akun, atau sesi baru", async () => {
+    const first = await registerOrganization({
+      orgName: `RT Pertama ${suffix}`,
+      rt: "001",
+      rw: "002",
+      admin: {
+        name: "Admin Pertama",
+        username: `admin-first-${suffix}`,
+        password: PASSWORD,
+      },
+    });
+
+    if (!first.ok) {
+      throw new Error(first.error);
+    }
+
+    const secondUsername = `admin-second-${suffix}`;
+    const secondOrgName = `RT Kedua ${suffix}`;
+    const second = await registerOrganization({
+      orgName: secondOrgName,
+      rt: "003",
+      rw: "004",
+      admin: {
+        name: "Admin Kedua",
+        username: secondUsername,
+        password: PASSWORD,
+      },
+    });
+
+    expect(second).toEqual({
+      ok: false,
+      error: REGISTRATION_CLOSED_MESSAGE,
+      code: "REGISTRATION_CLOSED",
+    });
+
+    const orgRows = await db
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations);
+    expect(orgRows).toEqual([{ id: first.data.orgId, name: `RT Pertama ${suffix}` }]);
+    expect(
+      await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, secondUsername)),
+    ).toHaveLength(0);
+    expect(
+      await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, `admin-first-${suffix}`)),
+    ).toHaveLength(1);
+    expect(
+      await db.select({ id: sessions.id }).from(sessions),
+    ).toHaveLength(1);
+  });
+
+  it("tetap menutup pendaftaran bila database lama berisi lebih dari satu organisasi", async () => {
+    await db.insert(organizations).values([
+      {
+        name: `RT Lama A ${suffix}`,
+        slug: `rt-lama-a-${suffix}`,
+        rt: "001",
+        rw: "001",
+      },
+      {
+        name: `RT Lama B ${suffix}`,
+        slug: `rt-lama-b-${suffix}`,
+        rt: "002",
+        rw: "001",
+      },
+    ]);
+
+    const result = await registerOrganization({
+      orgName: `RT Baru ${suffix}`,
+      rt: "003",
+      rw: "001",
+      admin: {
+        name: "Admin Baru",
+        username: `admin-baru-${suffix}`,
+        password: PASSWORD,
+      },
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: REGISTRATION_CLOSED_MESSAGE,
+      code: "REGISTRATION_CLOSED",
+    });
+    expect(
+      await db.select({ id: organizations.id }).from(organizations),
+    ).toHaveLength(2);
+    expect(await db.select({ id: users.id }).from(users)).toHaveLength(0);
+    expect(await db.select({ id: sessions.id }).from(sessions)).toHaveLength(0);
+  });
+
+  it("rollback penuh saat pembuatan kelompok gagal dan pendaftaran berikutnya tetap bisa berhasil", async () => {
     const trigger = sql.identifier(`reject_registration_group_${suffix}`);
     const orgName = `Rollback Kelompok ${suffix}`;
     const username = `rollback-group-${suffix}`;
@@ -295,21 +412,42 @@ describeWithDatabase("registerOrganization", () => {
         admin: { name: "Admin Rollback", username, password: PASSWORD },
       });
 
-      const remainingOrgs = await db
-        .select({ id: organizations.id })
-        .from(organizations)
-        .where(eq(organizations.name, orgName));
-      createdOrgIds.push(...remainingOrgs.map((org) => org.id));
-
       expect(result).toMatchObject({ ok: false, code: "INTERNAL" });
       expect(errorSpy).toHaveBeenCalledWith(
         "registerOrganization gagal:",
         expect.stringContaining("(P0001)"),
       );
-      expect(remainingOrgs).toHaveLength(0);
-      await expect(
-        db.select({ id: users.id }).from(users).where(eq(users.username, username)),
-      ).resolves.toHaveLength(0);
+      expect(
+        await db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.name, orgName)),
+      ).toHaveLength(0);
+      expect(
+        await db.select({ id: users.id }).from(users).where(eq(users.username, username)),
+      ).toHaveLength(0);
+
+      const next = await registerOrganization({
+        orgName: `Setelah Rollback ${suffix}`,
+        rt: "005",
+        rw: "006",
+        admin: {
+          name: "Admin Berhasil",
+          username: `after-rollback-${suffix}`,
+          password: PASSWORD,
+        },
+      });
+
+      if (!next.ok) {
+        throw new Error(next.error);
+      }
+
+      expect(
+        await db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, next.data.orgId)),
+      ).toHaveLength(1);
     } finally {
       errorSpy.mockRestore();
       await db.transaction(async (tx) => {
@@ -396,126 +534,141 @@ describeWithDatabase("registerOrganization", () => {
     }
   });
 
-  it("menolak username kembar tanpa menyisakan data", async () => {
-    const username = `admin-dup-${suffix}`;
-    const first = await registerOrganization({
-      orgName: `RT Dup A ${suffix}`,
-      rt: "005",
-      rw: "006",
-      admin: { name: "Admin Dup", username, password: PASSWORD },
-    });
-
-    if (!first.ok) {
-      throw new Error(first.error);
-    }
-    createdOrgIds.push(first.data.orgId);
-
-    const secondOrgName = `RT Dup B ${suffix}`;
-    const second = await registerOrganization({
-      orgName: secondOrgName,
-      rt: "007",
-      rw: "008",
-      admin: {
-        name: "Admin Dup",
-        username: username.toUpperCase(),
-        password: PASSWORD,
-      },
-    });
-
-    expect(second).toMatchObject({
-      ok: false,
-      code: "USERNAME_TAKEN",
-      error: "Username sudah digunakan",
-    });
-
-    const remainingOrgs = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.name, secondOrgName));
-    const userRows = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.username, username));
-
-    expect(remainingOrgs).toHaveLength(0);
-    expect(userRows).toHaveLength(1);
-  });
-
-  it("menghasilkan slug berbeda dan valid untuk nama reserved dan kembar", async () => {
+  it("menghasilkan slug valid untuk nama reserved", async () => {
     const first = await registerOrganization({
       orgName: "Masuk",
       rt: "010",
       rw: "011",
       admin: {
-        name: "Admin Slug Satu",
+        name: "Admin Slug",
         username: `slug-one-${suffix}`,
         password: PASSWORD,
       },
     });
-    const second = await registerOrganization({
-      orgName: "Masuk",
-      rt: "010",
-      rw: "011",
-      admin: {
-        name: "Admin Slug Dua",
-        username: `slug-two-${suffix}`,
-        password: PASSWORD,
-      },
-    });
 
     if (!first.ok) {
       throw new Error(first.error);
     }
-    if (!second.ok) {
-      throw new Error(second.error);
-    }
-    createdOrgIds.push(first.data.orgId, second.data.orgId);
 
     expect(first.data.slug).not.toBe("masuk");
-    expect(second.data.slug).not.toBe("masuk");
-    expect(first.data.slug).not.toBe(second.data.slug);
     expect(first.data.slug).toMatch(/^masuk-\d+$/);
-    expect(second.data.slug).toMatch(/^masuk-\d+$/);
     expect(first.data.slug).toMatch(VALID_SLUG);
-    expect(second.data.slug).toMatch(VALID_SLUG);
   });
 
-  it("memberi slug unik untuk dua pendaftaran bersamaan dengan nama yang sama", async () => {
-    const orgName = `RT Paralel ${suffix}`;
-    const [first, second] = await Promise.all([
-      registerOrganization({
-        orgName,
-        rt: "014",
-        rw: "015",
-        admin: {
-          name: "Admin Paralel Satu",
-          username: `paralel-a-${suffix}`,
-          password: PASSWORD,
-        },
-      }),
-      registerOrganization({
-        orgName,
-        rt: "014",
-        rw: "015",
-        admin: {
-          name: "Admin Paralel Dua",
-          username: `paralel-b-${suffix}`,
-          password: PASSWORD,
-        },
-      }),
-    ]);
+  it("hanya satu pendaftaran bersamaan yang berhasil lewat dua koneksi terpisah", async () => {
+    const connectionA = createDatabase(temporary.url, { max: 1 });
+    const connectionB = createDatabase(temporary.url, { max: 1 });
+    const functionName = `delay_registration_${suffix}`;
+    const nameA = `RT Paralel A ${suffix}`;
+    const nameB = `RT Paralel B ${suffix}`;
+    const usernameA = `paralel-a-${suffix}`;
+    const usernameB = `paralel-b-${suffix}`;
 
-    if (!first.ok) {
-      throw new Error(first.error);
-    }
-    if (!second.ok) {
-      throw new Error(second.error);
-    }
-    createdOrgIds.push(first.data.orgId, second.data.orgId);
+    await db.execute(
+      sql.raw(`
+        CREATE FUNCTION ${functionName}() RETURNS trigger AS $$
+        BEGIN
+          PERFORM pg_sleep(0.25);
+          RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql;
+      `),
+    );
+    await db.execute(
+      sql.raw(
+        `CREATE TRIGGER ${functionName} BEFORE INSERT ON organizations ` +
+          `FOR EACH ROW EXECUTE FUNCTION ${functionName}();`,
+      ),
+    );
 
-    expect(first.data.slug).not.toBe(second.data.slug);
-    expect(first.data.slug).toMatch(VALID_SLUG);
-    expect(second.data.slug).toMatch(VALID_SLUG);
+    try {
+      const results = await Promise.all([
+        registerOrganization(
+          {
+            orgName: nameA,
+            rt: "014",
+            rw: "015",
+            admin: {
+              name: "Admin Paralel A",
+              username: usernameA,
+              password: PASSWORD,
+            },
+          },
+          connectionA.db,
+        ),
+        registerOrganization(
+          {
+            orgName: nameB,
+            rt: "016",
+            rw: "017",
+            admin: {
+              name: "Admin Paralel B",
+              username: usernameB,
+              password: PASSWORD,
+            },
+          },
+          connectionB.db,
+        ),
+      ]);
+
+      const successful = results.filter(
+        (result): result is Extract<RegisterOrganizationResult, { ok: true }> =>
+          result.ok,
+      );
+      const rejected = results.filter(
+        (result): result is Extract<RegisterOrganizationResult, { ok: false }> =>
+          !result.ok,
+      );
+
+      expect(successful).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]).toEqual({
+        ok: false,
+        error: REGISTRATION_CLOSED_MESSAGE,
+        code: "REGISTRATION_CLOSED",
+      });
+
+      const success = successful[0];
+      const [winnerOrg] = await db
+        .select({ id: organizations.id, name: organizations.name })
+        .from(organizations)
+        .where(eq(organizations.id, success.data.orgId));
+      const winnerIsA = winnerOrg?.name === nameA;
+      const loserName = winnerIsA ? nameB : nameA;
+      const loserUsername = winnerIsA ? usernameB : usernameA;
+
+      expect(await db.select({ id: organizations.id }).from(organizations)).toHaveLength(1);
+      expect(winnerOrg?.name).toBe(winnerIsA ? nameA : nameB);
+      const userRows = await db
+        .select({ id: users.id, username: users.username })
+        .from(users)
+        .where(inArray(users.username, [usernameA, usernameB]));
+      expect(userRows).toHaveLength(1);
+      expect(userRows[0]?.username).not.toBe(loserUsername);
+      expect(
+        await db
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.name, loserName)),
+      ).toHaveLength(0);
+      expect(
+        await db
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.userId, success.data.adminUserId)),
+      ).toHaveLength(1);
+      expect(await db.select({ id: sessions.id }).from(sessions)).toHaveLength(1);
+      expect(
+        await db
+          .select({ id: auditLogs.id })
+          .from(auditLogs)
+          .where(eq(auditLogs.action, "org.registered")),
+      ).toHaveLength(1);
+    } finally {
+      await dropSlugConflictTrigger(db, functionName);
+      await connectionA.pool.end();
+      await connectionB.pool.end();
+    }
   });
 
   it("mengulang bentrok slug dengan akhiran acak", async () => {
@@ -539,7 +692,6 @@ describeWithDatabase("registerOrganization", () => {
       if (!result.ok) {
         throw new Error(result.error);
       }
-      createdOrgIds.push(result.data.orgId);
 
       expect(result.data.slug).toMatch(
         new RegExp(`^${base}-[a-z0-9]{4}$`),
@@ -691,7 +843,6 @@ describeWithDatabase("registerOrganization", () => {
     if (!result.ok) {
       throw new Error(result.error);
     }
-    createdOrgIds.push(result.data.orgId);
 
     const sessionRows = await db
       .select({ id: sessions.id, userId: sessions.userId, orgId: sessions.orgId })

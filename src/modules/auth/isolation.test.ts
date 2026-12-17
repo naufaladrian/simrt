@@ -12,7 +12,7 @@ import { secureAction } from "@/lib/action";
 import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
 import { requireTestDatabase } from "@/test/db";
-import { registerOrganization } from "./register";
+import { createOrganizationFixture } from "@/test/organizations";
 import {
   auditLogs,
   groups,
@@ -33,8 +33,6 @@ vi.mock("next/headers", () => ({
 const testDatabaseUrl = requireTestDatabase();
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
-const PASSWORD = "KataSandi123";
-
 describeWithDatabase("isolasi organisasi", () => {
   const suffix = randomUUID().replace(/-/g, "").slice(0, 12);
   let connection: DatabaseConnection;
@@ -50,39 +48,32 @@ describeWithDatabase("isolasi organisasi", () => {
     setDatabaseForTests(connection);
     db = connection.db;
 
-    const first = await registerOrganization({
+    const first = await createOrganizationFixture(db, {
       orgName: `RT Isolasi A ${suffix}`,
+      slug: `rt-isolasi-a-${suffix}`,
       rt: "030",
       rw: "031",
       admin: {
         name: "Admin A",
         username: `iso-a-${suffix}`,
-        password: PASSWORD,
       },
     });
-    const second = await registerOrganization({
+    const second = await createOrganizationFixture(db, {
       orgName: `RT Isolasi B ${suffix}`,
+      slug: `rt-isolasi-b-${suffix}`,
       rt: "032",
       rw: "033",
       admin: {
         name: "Admin B",
         username: `iso-b-${suffix}`,
-        password: PASSWORD,
       },
     });
 
-    if (!first.ok) {
-      throw new Error(first.error);
-    }
-    if (!second.ok) {
-      throw new Error(second.error);
-    }
-
-    orgAId = first.data.orgId;
-    orgBId = second.data.orgId;
-    adminAId = first.data.adminUserId;
-    adminBId = second.data.adminUserId;
-    adminASession = first.data.sessionToken;
+    orgAId = first.orgId;
+    orgBId = second.orgId;
+    adminAId = first.adminUserId;
+    adminBId = second.adminUserId;
+    adminASession = first.sessionToken;
   });
 
   afterAll(async () => {

@@ -10,8 +10,8 @@ import {
 import type { ActionResult } from "@/lib/errors";
 import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
-import { registerOrganization } from "@/modules/auth/register";
 import { requireTestDatabase } from "@/test/db";
+import { createOrganizationFixture } from "@/test/organizations";
 import { archiveResident, createResident, restoreResident, updateResident } from "./actions";
 import { getResident, listResidents } from "./queries";
 
@@ -49,16 +49,16 @@ describeWithDatabase("aksi dan pembacaan Warga", () => {
 
   async function register(tag: string) {
     const suffix = randomUUID().slice(0, 8);
-    const result = readResult(await registerOrganization({
+    const result = await createOrganizationFixture(connection.db, {
       orgName: `RT Warga Uji ${tag}`,
+      slug: `rt-warga-${tag}-${suffix}`,
       rt: "091",
       rw: "092",
       admin: {
         name: "Pengurus Uji",
         username: `warga-${tag}-${suffix}`,
-        password: "KataSandi123",
       },
-    }));
+    });
     orgIds.push(result.orgId);
     return result;
   }

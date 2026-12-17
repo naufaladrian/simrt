@@ -6,6 +6,7 @@ import { createDatabase } from "@/db/client";
 import { groupScoped, scoped } from "@/lib/scope";
 import { getSession, insertSession, SESSION_COOKIE_NAME } from "@/lib/session";
 import { requireTestDatabase } from "@/test/db";
+import { createOrganizationFixture } from "@/test/organizations";
 import {
   createFirstGroupAdminAction,
   loginAction,
@@ -14,7 +15,6 @@ import { getDefaultRoles } from "./default-roles";
 import { hashPassword, verifyPassword } from "./password";
 import { hashRateLimitKey } from "./rate-limit";
 import { getFirstGroupAdminSetup } from "./queries";
-import { registerOrganization } from "./register";
 import {
   auditLogs,
   groups,
@@ -111,30 +111,26 @@ describeWithDatabase("admin pertama kelompok pasangan", () => {
     sessionToken: string;
   }> {
     const adminUsername = `first-${label}-${suffix}`;
-    const result = await registerOrganization({
+    const result = await createOrganizationFixture(db, {
       orgName: `RT ${label} ${suffix}`,
+      slug: `rt-${label}-${suffix}`,
       rt: "070",
       rw: "071",
       groupType,
       admin: {
         name: `Admin ${label}`,
         username: adminUsername,
-        password: PASSWORD,
       },
     });
 
-    if (!result.ok) {
-      throw new Error(result.error);
-    }
-
-    createdOrgIds.push(result.data.orgId);
-    mocks.jar.set(SESSION_COOKIE_NAME, result.data.sessionToken);
+    createdOrgIds.push(result.orgId);
+    mocks.jar.set(SESSION_COOKIE_NAME, result.sessionToken);
 
     return {
-      orgId: result.data.orgId,
-      adminUserId: result.data.adminUserId,
+      orgId: result.orgId,
+      adminUserId: result.adminUserId,
       adminUsername,
-      sessionToken: result.data.sessionToken,
+      sessionToken: result.sessionToken,
     };
   }
 

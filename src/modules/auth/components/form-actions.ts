@@ -38,6 +38,7 @@ type RegistrationFormState = {
   error: string;
   fieldErrors?: ActionFieldErrors;
   values: Record<string, string>;
+  registrationClosed?: boolean;
 } | null;
 
 export async function submitRegistration(
@@ -73,6 +74,10 @@ export async function submitRegistration(
   });
 
   if (!result.ok) {
+    if (result.code === "REGISTRATION_CLOSED") {
+      return { error: result.error, values, registrationClosed: true };
+    }
+
     return { error: result.error, fieldErrors: result.fieldErrors, values };
   }
 
