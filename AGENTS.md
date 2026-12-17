@@ -60,12 +60,13 @@ Aturan impor:
 - Perhitungan saldo dan laporan selalu mengabaikan transaksi yang dibatalkan.
 - Tipe transaksi: `kas_rutin` (wajib terkait warga), `income` (tanpa warga), `expense`. Kategori dikelola di tabel kategori.
 - Operasi multi-langkah (misalnya membatalkan transaksi + audit log) harus dalam satu transaksi database. Aplikasi memakai satu driver `pg` (node-postgres) yang mendukung transaksi interaktif, jadi jalankan operasi tersebut di dalam `db.transaction`. Pindah antar-PostgreSQL cukup dengan mengganti URL di env.
-- **Tenancy: multi-RT.** Satu aplikasi melayani banyak RT/RW, dan setiap RT adalah satu organisasi (`organizations`).
+- **Tenancy: satu RT per instalasi.** Satu instalasi aplikasi melayani satu organisasi RT/RW (`organizations`). Pertahankan cakupan organisasi dan kelompok pada data sebagai batas isolasi.
   - Semua tabel data bisnis (warga, transaksi, kategori, kegiatan, dokumentasi, jabatan, periode, peran, pengguna, audit log) punya kolom `org_id` (NOT NULL, foreign key, ber-indeks).
   - `org_id` selalu diambil dari sesi di server, tidak pernah dari input klien. Semua query lewat satu helper terscope (mis. `getOrgScopedDb(orgId)`); dilarang memfilter `org_id` manual di tiap query.
   - Keunikan data dibuat per organisasi (mis. unique `(org_id, nik)`), kecuali yang memang harus global: `username` pengguna dan `slug` halaman publik.
   - Pendaftaran RT baru membuat organisasi, peran bawaan (Super Admin, Sekretaris, Bendahara, Seksi Kegiatan), kategori bawaan, dan akun Super Admin dalam **satu transaksi database**.
-  - Halaman publik diakses lewat `slug` organisasi dan hanya membaca data organisasi itu.
+  - Halaman publik diakses lewat `/` dan hanya membaca organisasi tunggal. Bila belum ada organisasi atau ada lebih dari satu, jangan tampilkan data organisasi mana pun.
+  - Setelah organisasi pertama terdaftar, pendaftaran organisasi baru harus ditutup di server. Mekanisme ini masih perlu diimplementasikan; jangan menganggapnya sudah tersedia.
   - Setiap modul wajib punya test isolasi: pengguna organisasi A tidak dapat membaca atau mengubah data organisasi B.
 - Semua query tabel bisnis ber-`org_id` memakai helper `scoped(orgId)` dari `lib/scope.ts`; `orgId` selalu berasal dari sesi, bukan input klien.
   - `scoped(orgId).where(tabel, ...kondisi)` selalu menambahkan `org_id` sebelum kondisi tambahan.
@@ -102,7 +103,7 @@ Pengecualian: alur auth pra-sesi (login, logout, registrasi, serta pemuatan sesi
 - Password di-hash (argon2 atau bcrypt). Sesi lewat cookie `httpOnly`, `secure`, `sameSite`. Jangan menyimpan password atau token di log.
 - Rahasia hanya di environment variable. Validasi dengan Zod di `lib/env.ts`. Jangan commit `.env*`.
 - NIK, nomor KK, dan kontak warga adalah data sensitif: hanya tampil utuh bila pengguna punya `lihatSensitif`, selain itu disamarkan. Jangan menulisnya ke log, URL, atau pesan error. Data seed hanya data fiktif.
-- Halaman publik hanya menampilkan bagian yang diaktifkan di pengaturan organisasi, dan tidak pernah menampilkan data pribadi warga.
+- Halaman publik otomatis menampilkan identitas RT dan ringkasan agregat kas per kelompok untuk organisasi tunggal, tanpa menampilkan data pribadi warga atau rincian transaksi. Bagian publik lainnya hanya ditampilkan bila diaktifkan di pengaturan organisasi.
 - Upload (foto, bukti bayar) divalidasi tipe dan ukurannya di server, disimpan di object storage, bukan di database.
 - Semua data dari pengguna yang masuk ke tampilan tidak boleh memakai `dangerouslySetInnerHTML` tanpa sanitasi.
 
