@@ -68,7 +68,13 @@ export function Sidebar() {
         <p className="mt-1 text-xs leading-5 text-neutral-500">
           Data warga bersifat sensitif. Akses disesuaikan dengan peran Anda.
         </p>
-        <div className="mt-3">
+        <Link
+          href="/"
+          className="mt-3 flex min-h-11 items-center rounded-md px-1 text-sm font-semibold text-brand-700 hover:text-brand-800"
+        >
+          Halaman publik
+        </Link>
+        <div className="mt-2">
           <LogoutForm />
         </div>
       </div>

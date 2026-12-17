@@ -153,6 +153,13 @@ export function BottomNav() {
             })}
           </ul>
         </nav>
+        <Link
+          href="/"
+          onClick={() => setMenuOpen(false)}
+          className="mt-3 flex min-h-11 items-center justify-center rounded-md border border-neutral-300 bg-white px-4 text-sm font-semibold text-brand-700 hover:bg-neutral-100"
+        >
+          Halaman publik
+        </Link>
       </Modal>
     </>
   );

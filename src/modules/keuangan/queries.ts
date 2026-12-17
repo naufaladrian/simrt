@@ -12,10 +12,10 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { Database, DbTransaction } from "@/db";
-import { cashCategories, cashTransactions, organizations, residents, users } from "@/db/schema";
+import { getDb, type Database, type DbTransaction } from "@/db";
+import { cashCategories, cashTransactions, groups, organizations, residents, users } from "@/db/schema";
 import { secureAction } from "@/lib/action";
-import { groupScoped } from "@/lib/scope";
+import { groupScoped, scoped } from "@/lib/scope";
 import type { CashCategoryMetadata, CashTransactionType } from "./schema";
 import {
   emptyInputSchema,
@@ -137,6 +137,53 @@ export type CashReport = {
     totalOut: number;
   }[];
 };
+
+export type PublicMonthlyCash = {
+  month: string;
+  totalIn: number;
+  totalOut: number;
+};
+
+export type PublicGroupCash = {
+  groupName: string;
+  balance: number;
+  totalIncome: number;
+  totalExpense: number;
+  transactionCount: number;
+  monthly: PublicMonthlyCash[];
+};
+
+export type PublicOrganizationIdentity = {
+  name: string;
+  rt: string;
+  rw: string;
+  kelurahanDesa: string | null;
+  kecamatan: string | null;
+  kotaKabupaten: string | null;
+};
+
+export type PublicCashPortal =
+  | { status: "empty" }
+  | { status: "ambiguous" }
+  | {
+      status: "ready";
+      organization: PublicOrganizationIdentity;
+      groups: PublicGroupCash[];
+    };
+
+function getTodayInJakarta(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
+}
+
+/** Daftar bulan `YYYY-MM`, terbaru lebih dulu, termasuk bulan berjalan. */
+export function getLastTwelveMonths(today: string): string[] {
+  const [year, month] = today.split("-").map(Number);
+
+  return Array.from({ length: 12 }, (_, index) => {
+    const date = new Date(Date.UTC(year, month - 1 - index, 1));
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+}
 
 async function calculateTotals(
   db: QueryExecutor,
@@ -362,6 +409,117 @@ const getSummaryAction = secureAction({
     return calculateTotals(db, groupScoped(orgId, groupId));
   },
 });
+
+/**
+ * Data halaman publik: hanya identitas RT dan agregat kas kedua kelompok.
+ * Tidak mengambil warga, deskripsi, bukti, atau alasan batal.
+ */
+export async function getPublicCashPortal(): Promise<PublicCashPortal> {
+  const db = getDb();
+
+  return db.transaction(
+    async (tx) => {
+      const orgRows = await tx
+        .select({
+          id: organizations.id,
+          name: organizations.name,
+          rt: organizations.rt,
+          rw: organizations.rw,
+          kelurahanDesa: organizations.kelurahanDesa,
+          kecamatan: organizations.kecamatan,
+          kotaKabupaten: organizations.kotaKabupaten,
+        })
+        .from(organizations)
+        .limit(2);
+
+      if (orgRows.length === 0) {
+        return { status: "empty" as const };
+      }
+
+      if (orgRows.length > 1) {
+        return { status: "ambiguous" as const };
+      }
+
+      const organization = orgRows[0];
+      const groupRows = await tx
+        .select({
+          id: groups.id,
+          name: groups.name,
+        })
+        .from(groups)
+        .where(scoped(organization.id).where(groups))
+        .orderBy(asc(groups.type), asc(groups.name), asc(groups.id));
+
+      const today = getTodayInJakarta();
+      const months = getLastTwelveMonths(today);
+      const startDate = `${months[months.length - 1]}-01`;
+      const [year, month] = today.split("-").map(Number);
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      const endDate = `${today.slice(0, 7)}-${String(lastDay).padStart(2, "0")}`;
+
+      const publicGroups: PublicGroupCash[] = [];
+
+      for (const group of groupRows) {
+        const scope = groupScoped(organization.id, group.id);
+        const totals = await calculateTotals(tx, scope);
+        const monthExpression = sql<string>`to_char(${cashTransactions.transactionDate}, 'YYYY-MM')`;
+        const monthRows = await tx
+          .select({
+            month: monthExpression,
+            totalIn: sql<number>`coalesce(sum(case when ${cashTransactions.type} in ('kas_rutin', 'income') then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
+              Number,
+            ),
+            totalOut: sql<number>`coalesce(sum(case when ${cashTransactions.type} = 'expense' then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
+              Number,
+            ),
+          })
+          .from(cashTransactions)
+          .where(
+            scope.where(
+              cashTransactions,
+              isNull(cashTransactions.cancelledAt),
+              gte(cashTransactions.transactionDate, startDate),
+              lte(cashTransactions.transactionDate, endDate),
+            ),
+          )
+          .groupBy(monthExpression)
+          .orderBy(asc(monthExpression));
+
+        const byMonth = new Map(monthRows.map((row) => [row.month, row]));
+
+        publicGroups.push({
+          groupName: group.name,
+          balance: totals.balance,
+          totalIncome: totals.totalIn,
+          totalExpense: totals.totalExpense,
+          transactionCount: totals.transactionCount,
+          monthly: months.map((monthKey) => {
+            const row = byMonth.get(monthKey);
+            return {
+              month: monthKey,
+              totalIn: row?.totalIn ?? 0,
+              totalOut: row?.totalOut ?? 0,
+            };
+          }),
+        });
+      }
+
+      return {
+        status: "ready" as const,
+        organization: {
+          name: organization.name,
+          rt: organization.rt,
+          rw: organization.rw,
+          kelurahanDesa: organization.kelurahanDesa,
+          kecamatan: organization.kecamatan,
+          kotaKabupaten: organization.kotaKabupaten,
+        },
+        groups: publicGroups,
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
 
 export async function buildCashReport(
   db: QueryExecutor,
