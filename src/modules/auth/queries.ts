@@ -27,6 +27,51 @@ export async function getSessionGroupName(session: Session): Promise<string> {
   return group.name;
 }
 
+export type SessionGroupIdentity = {
+  name: string;
+  type: "bapak" | "ibu";
+};
+
+export async function getSessionGroupIdentity(
+  session: Session,
+): Promise<SessionGroupIdentity | null> {
+  const { orgId, groupId } = session.user;
+  const [group] = await getDb()
+    .select({ name: groups.name, type: groups.type })
+    .from(groups)
+    .where(scoped(orgId).where(groups, eq(groups.id, groupId)));
+
+  return group ?? null;
+}
+
+export type SessionOrganizationIdentity = {
+  name: string;
+  rt: string;
+  rw: string;
+  kelurahanDesa: string | null;
+  kecamatan: string | null;
+  kotaKabupaten: string | null;
+};
+
+export async function getSessionOrganizationIdentity(
+  session: Session,
+): Promise<SessionOrganizationIdentity | null> {
+  const [organization] = await getDb()
+    .select({
+      name: organizations.name,
+      rt: organizations.rt,
+      rw: organizations.rw,
+      kelurahanDesa: organizations.kelurahanDesa,
+      kecamatan: organizations.kecamatan,
+      kotaKabupaten: organizations.kotaKabupaten,
+    })
+    .from(organizations)
+    .where(eq(organizations.id, session.user.orgId))
+    .limit(1);
+
+  return organization ?? null;
+}
+
 export type FirstGroupAdminSetup = {
   isSuperAdmin: boolean;
   canCreate: boolean;

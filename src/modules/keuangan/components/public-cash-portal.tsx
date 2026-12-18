@@ -212,7 +212,13 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
   );
 }
 
-export function PublicPortal({ state }: { state: PublicPortalState }) {
+export function PublicPortal({
+  state,
+  announcements,
+}: {
+  state: PublicPortalState;
+  announcements?: ReactNode;
+}) {
   if (state.status === "empty") {
     return (
       <PublicShell footer="SIMRT — Sistem Manajemen Warga RT/RW">
@@ -293,6 +299,8 @@ export function PublicPortal({ state }: { state: PublicPortalState }) {
           </div>
         </div>
       </section>
+
+      {announcements}
 
       <section
         aria-labelledby="judul-transparansi-kas"
