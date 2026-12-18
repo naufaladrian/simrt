@@ -1,0 +1,3 @@
+ALTER TABLE "positions" ADD COLUMN "layer" integer;--> statement-breakpoint
+ALTER TABLE "positions" ADD CONSTRAINT "positions_layer_min_check" CHECK ("positions"."layer" is null or "positions"."layer" >= 1);--> statement-breakpoint
+ALTER TABLE "positions" ADD CONSTRAINT "positions_layer_manual_parent_check" CHECK ("positions"."layer" is null or ("positions"."layer" = 1 and "positions"."parent_id" is null) or ("positions"."layer" > 1 and "positions"."parent_id" is not null));

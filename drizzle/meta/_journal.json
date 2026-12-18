@@ -78,6 +78,20 @@
       "when": 1797516594415,
       "tag": "0010_natural_spitfire",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797599036438,
+      "tag": "0011_cool_radioactive_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797601162918,
+      "tag": "0012_curly_fabian_cortez",
+      "breakpoints": true
     }
   ]
 }

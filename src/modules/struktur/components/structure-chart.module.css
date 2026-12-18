@@ -1,0 +1,32 @@
+.chart {
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.canvas {
+  position: relative;
+  margin-inline: auto;
+}
+
+.links {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.link,
+.linkSkip {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.link {
+  stroke: var(--color-neutral-400);
+}
+
+.linkSkip {
+  stroke: var(--color-brand-600);
+  stroke-dasharray: 7 5;
+}
