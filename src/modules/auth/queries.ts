@@ -1,10 +1,11 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { getSessionPermissions } from "@/lib/permissions";
 import { groupScoped, scoped } from "@/lib/scope";
 import type { Session } from "@/lib/session";
+import { isActiveSuperAdmin } from "./guards";
 import { groups, organizations, roles, users } from "./schema";
 
 /** Registrasi hanya terbuka saat belum ada organisasi sama sekali. */
@@ -70,6 +71,86 @@ export async function getSessionOrganizationIdentity(
     .limit(1);
 
   return organization ?? null;
+}
+
+export type GroupAccount = {
+  id: string;
+  name: string;
+  username: string;
+  roleId: string;
+  roleName: string;
+  status: "active" | "disabled";
+};
+
+export type GroupRoleOption = {
+  id: string;
+  name: string;
+  isDefaultAdmin: boolean;
+};
+
+export type GroupAccountManagement = {
+  groupName: string;
+  accounts: GroupAccount[];
+  roles: GroupRoleOption[];
+};
+
+/**
+ * Data pengelolaan akun untuk kelompok sesi. Hanya Super Admin aktif yang
+ * mendapat data; permintaan lain menerima null tanpa membaca daftar akun.
+ */
+export async function getGroupAccountManagement(
+  session: Session,
+): Promise<GroupAccountManagement | null> {
+  const db = getDb();
+  const { orgId, groupId, roleId } = session.user;
+
+  if (!(await isActiveSuperAdmin(db, { orgId, groupId, roleId }))) {
+    return null;
+  }
+
+  const groupName = await getSessionGroupName(session);
+
+  const accountRows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      username: users.username,
+      roleId: users.roleId,
+      roleName: roles.name,
+      status: users.status,
+      archivedAt: users.archivedAt,
+    })
+    .from(users)
+    .innerJoin(
+      roles,
+      and(
+        eq(roles.id, users.roleId),
+        eq(roles.orgId, users.orgId),
+        eq(roles.groupId, users.groupId),
+      ),
+    )
+    .where(groupScoped(orgId, groupId).where(users))
+    .orderBy(users.name, users.username);
+
+  const roleRows = await db
+    .select({
+      id: roles.id,
+      name: roles.name,
+      isDefaultAdmin: roles.isDefaultAdmin,
+    })
+    .from(roles)
+    .where(groupScoped(orgId, groupId).where(roles, isNull(roles.archivedAt)))
+    .orderBy(desc(roles.isDefaultAdmin), roles.name);
+
+  return {
+    groupName,
+    accounts: accountRows.map(({ archivedAt, status, ...account }) => ({
+      ...account,
+      status:
+        status === "active" && archivedAt === null ? "active" : "disabled",
+    })),
+    roles: roleRows,
+  };
 }
 
 export type FirstGroupAdminSetup = {

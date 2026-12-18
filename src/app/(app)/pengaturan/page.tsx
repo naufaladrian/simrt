@@ -4,7 +4,11 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { requireSession } from "@/lib/session";
 import { FirstGroupAdminForm } from "@/modules/auth/components/first-group-admin-form";
-import { getFirstGroupAdminSetup } from "@/modules/auth/queries";
+import { GroupAccountManager } from "@/modules/auth/components/group-account-manager";
+import {
+  getFirstGroupAdminSetup,
+  getGroupAccountManagement,
+} from "@/modules/auth/queries";
 
 export const metadata: Metadata = {
   title: "Pengaturan",
@@ -14,7 +18,10 @@ export const instant = false;
 
 export default async function PengaturanPage() {
   const session = await requireSession();
-  const setup = await getFirstGroupAdminSetup(session);
+  const [setup, accountManagement] = await Promise.all([
+    getFirstGroupAdminSetup(session),
+    getGroupAccountManagement(session),
+  ]);
 
   return (
     <div>
@@ -48,6 +55,26 @@ export default async function PengaturanPage() {
           </Link>
         </div>
       </section>
+
+      {accountManagement ? (
+        <section
+          aria-labelledby="akun-pengurus"
+          className="mt-6 max-w-2xl rounded-lg border border-neutral-200 bg-white p-4 sm:p-6"
+        >
+          <h2
+            id="akun-pengurus"
+            className="text-base font-semibold text-neutral-900"
+          >
+            Akun Pengurus
+          </h2>
+          <GroupAccountManager
+            groupName={accountManagement.groupName}
+            accounts={accountManagement.accounts}
+            roles={accountManagement.roles}
+            currentUserId={session.user.id}
+          />
+        </section>
+      ) : null}
 
       <section
         aria-labelledby="admin-kelompok-pasangan"

@@ -53,6 +53,36 @@ export const firstGroupAdminSchema = z.object({
 
 export type FirstGroupAdminInput = z.infer<typeof firstGroupAdminSchema>;
 
+export const createGroupAccountSchema = z.object({
+  name: z
+    .string({ error: "Nama wajib diisi." })
+    .trim()
+    .min(1, "Nama wajib diisi.")
+    .max(120, "Nama terlalu panjang."),
+  username: usernameSchema,
+  roleId: z.uuid({ error: "Peran tidak valid." }),
+  password: passwordSchema,
+});
+
+export type CreateGroupAccountInput = z.infer<typeof createGroupAccountSchema>;
+
+export const changeGroupAccountRoleSchema = z.object({
+  userId: z.uuid({ error: "Akun tidak ditemukan." }),
+  roleId: z.uuid({ error: "Peran tidak valid." }),
+});
+
+export type ChangeGroupAccountRoleInput = z.infer<
+  typeof changeGroupAccountRoleSchema
+>;
+
+export const disableGroupAccountSchema = z.object({
+  userId: z.uuid({ error: "Akun tidak ditemukan." }),
+});
+
+export type DisableGroupAccountInput = z.infer<
+  typeof disableGroupAccountSchema
+>;
+
 export const loginSchema = z.object({
   username: usernameSchema,
   password: z

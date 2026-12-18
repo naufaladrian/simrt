@@ -1,12 +1,35 @@
 import "server-only";
 
 import { and, eq, isNull } from "drizzle-orm";
-import type { DbTransaction } from "@/db";
+import type { Database, DbTransaction } from "@/db";
 import { groupScoped, scoped } from "@/lib/scope";
 import type { SessionUser } from "@/lib/session";
 import { auditLogs, groups, roles, sessions, users } from "./schema";
 
+type DbExecutor = Database | DbTransaction;
 type ActorScope = Pick<SessionUser, "orgId" | "groupId">;
+type SessionRoleScope = Pick<SessionUser, "orgId" | "groupId" | "roleId">;
+
+/** Memastikan peran sesi adalah Super Admin aktif di kelompoknya sendiri. */
+export async function isActiveSuperAdmin(
+  db: DbExecutor,
+  { orgId, groupId, roleId }: SessionRoleScope,
+): Promise<boolean> {
+  const [role] = await db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(
+      groupScoped(orgId, groupId).where(
+        roles,
+        eq(roles.id, roleId),
+        eq(roles.isDefaultAdmin, true),
+        isNull(roles.archivedAt),
+      ),
+    )
+    .limit(1);
+
+  return role !== undefined;
+}
 
 export class LastSuperAdminError extends Error {
   readonly code = "LAST_SUPER_ADMIN" as const;
@@ -79,7 +102,7 @@ export async function revokeUser(
   tx: DbTransaction,
   actor: ActorScope & Pick<SessionUser, "id">,
   userId: string,
-  options: { status: "disabled" },
+  options: { status: "disabled"; skipAudit?: boolean },
 ): Promise<void> {
   const { orgId, groupId } = actor;
   await assertNotLastSuperAdmin(tx, actor, userId);
@@ -93,13 +116,15 @@ export async function revokeUser(
     .delete(sessions)
     .where(scoped(orgId).where(sessions, eq(sessions.userId, userId)));
 
-  await tx.insert(auditLogs).values({
-    orgId,
-    userId: actor.id,
-    action: "user.revoked",
-    module: "pengaturan",
-    entityType: "user",
-    entityId: userId,
-    metadata: {},
-  });
+  if (!options.skipAudit) {
+    await tx.insert(auditLogs).values({
+      orgId,
+      userId: actor.id,
+      action: "user.revoked",
+      module: "pengaturan",
+      entityType: "user",
+      entityId: userId,
+      metadata: {},
+    });
+  }
 }

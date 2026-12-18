@@ -17,6 +17,14 @@ import {
   setSessionCookie,
 } from "@/lib/session";
 import {
+  changeGroupAccountRole,
+  createGroupAccount,
+  disableGroupAccount,
+  type ChangedGroupAccountRoleData,
+  type CreatedGroupAccountData,
+  type DisabledGroupAccountData,
+} from "./account-management";
+import {
   firstGroupAdminAction,
   type FirstGroupAdminData,
 } from "./first-group-admin";
@@ -260,6 +268,45 @@ export async function createFirstGroupAdminAction(
   input: unknown,
 ): Promise<ActionResult<FirstGroupAdminData>> {
   return firstGroupAdminAction(input);
+}
+
+/**
+ * Menambah akun pengurus di RT dan kelompok sesi. Sesi pemanggil tidak diubah.
+ */
+export async function createGroupAccountAction(
+  input: unknown,
+): Promise<ActionResult<CreatedGroupAccountData>> {
+  const result = await createGroupAccount(input);
+
+  if (result.ok) {
+    revalidatePath("/pengaturan");
+  }
+
+  return result;
+}
+
+export async function changeGroupAccountRoleAction(
+  input: unknown,
+): Promise<ActionResult<ChangedGroupAccountRoleData>> {
+  const result = await changeGroupAccountRole(input);
+
+  if (result.ok) {
+    revalidatePath("/pengaturan");
+  }
+
+  return result;
+}
+
+export async function disableGroupAccountAction(
+  input: unknown,
+): Promise<ActionResult<DisabledGroupAccountData>> {
+  const result = await disableGroupAccount(input);
+
+  if (result.ok) {
+    revalidatePath("/pengaturan");
+  }
+
+  return result;
 }
 
 export type LogoutResult =
