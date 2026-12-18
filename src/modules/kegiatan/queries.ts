@@ -4,6 +4,7 @@ import {
   asc,
   desc,
   eq,
+  gte,
   ilike,
   isNotNull,
   isNull,
@@ -15,7 +16,11 @@ import { activities, groups, organizations } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import { groupScoped, scoped } from "@/lib/scope";
 import { groupOriginLabels, type GroupOriginType } from "./labels";
-import { activityIdSchema, activityListSchema } from "./validators";
+import {
+  activityIdSchema,
+  activityListSchema,
+  upcomingActivitiesSchema,
+} from "./validators";
 
 const activityFields = {
   id: activities.id,
@@ -145,6 +150,47 @@ const get = secureAction({
     return activity ?? null;
   },
 });
+
+export type UpcomingActivity = {
+  id: string;
+  title: string;
+  location: string;
+  startsAt: Date;
+  endsAt: Date;
+};
+
+const listUpcomingAction = secureAction({
+  kind: "read",
+  module: "kegiatan",
+  action: "lihat",
+  schema: upcomingActivitiesSchema,
+  async handler({ db, orgId, groupId }) {
+    const scope = groupScoped(orgId, groupId);
+    return db
+      .select({
+        id: activities.id,
+        title: activities.title,
+        location: activities.location,
+        startsAt: activities.startsAt,
+        endsAt: activities.endsAt,
+      })
+      .from(activities)
+      .where(
+        scope.where(
+          activities,
+          isNull(activities.archivedAt),
+          gte(activities.startsAt, new Date()),
+        ),
+      )
+      .orderBy(asc(activities.startsAt), asc(activities.id))
+      .limit(3);
+  },
+});
+
+export async function listUpcomingActivities(input: unknown) {
+  "use server";
+  return listUpcomingAction(input);
+}
 
 export async function listActivities(input: unknown) {
   "use server";

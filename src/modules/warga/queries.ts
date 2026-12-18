@@ -4,7 +4,11 @@ import { asc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { residents } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import { groupScoped } from "@/lib/scope";
-import { residentIdSchema, residentListSchema } from "./validators";
+import {
+  residentIdSchema,
+  residentListSchema,
+  residentSummarySchema,
+} from "./validators";
 
 const residentFields = {
   id: residents.id,
@@ -57,6 +61,26 @@ const get = secureAction({
     return resident ?? null;
   },
 });
+
+const getActiveResidentCountAction = secureAction({
+  kind: "read",
+  module: "warga",
+  action: "lihat",
+  schema: residentSummarySchema,
+  async handler({ db, orgId, groupId }) {
+    const scope = groupScoped(orgId, groupId);
+    const [row] = await db
+      .select({ count: sql<number>`count(*)`.mapWith(Number) })
+      .from(residents)
+      .where(scope.where(residents, isNull(residents.archivedAt)));
+    return row?.count ?? 0;
+  },
+});
+
+export async function getActiveResidentCount(input: unknown) {
+  "use server";
+  return getActiveResidentCountAction(input);
+}
 
 export async function listResidents(input: unknown) {
   "use server";

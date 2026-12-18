@@ -32,3 +32,5 @@ export const residentListSchema = z.object({
   status: z.enum(["active", "archived"], { error: "Status warga tidak valid." }).default("active"),
   search: z.string({ error: "Kata kunci harus berupa teks." }).trim().default(""),
 });
+
+export const residentSummarySchema = z.object({});

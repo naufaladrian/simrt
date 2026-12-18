@@ -43,6 +43,7 @@ function residentWrite<TInput>(
     const result = await run(input);
     if (result.ok && result.data) {
       revalidatePath("/warga");
+      revalidatePath("/beranda");
       return { ok: true, data: result.data };
     }
     if (missing || result.ok) {

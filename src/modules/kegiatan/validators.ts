@@ -93,3 +93,5 @@ export const activityListSchema = z.object({
     .trim()
     .default(""),
 });
+
+export const upcomingActivitiesSchema = z.object({});

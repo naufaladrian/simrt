@@ -43,6 +43,7 @@ async function revalidateAfterWrite<T>(
 ): Promise<ActionResult<T>> {
   if (result.ok) {
     revalidatePath("/kegiatan");
+    revalidatePath("/beranda");
     revalidatePath("/");
   }
 

@@ -155,7 +155,9 @@ describeWithDatabase("aksi dan pembacaan Warga", () => {
     expect(audit).toEqual(Array.from({ length: 4 }, () => expect.objectContaining({
       entityType: "warga", module: "warga", metadata: {}, userId: expect.any(String),
     })));
-    expect(revalidatePath.mock.calls).toEqual(Array.from({ length: 4 }, () => ["/warga"]));
+    expect(revalidatePath.mock.calls).toEqual(
+      Array.from({ length: 4 }, () => [["/warga"], ["/beranda"]]).flat(),
+    );
   });
 
   it("mengisolasi daftar, pencarian, detail dan perubahan untuk dua kelompok dan dua RT", async () => {

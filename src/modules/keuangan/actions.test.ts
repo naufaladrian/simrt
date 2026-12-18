@@ -484,7 +484,7 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
       ),
     ).toBe(true);
     expect(revalidatePath.mock.calls).toEqual(
-      Array.from({ length: 7 }, () => [["/keuangan"], ["/"]]).flat(),
+      Array.from({ length: 7 }, () => [["/keuangan"], ["/beranda"], ["/"]]).flat(),
     );
   });
 
@@ -1216,7 +1216,7 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     ]);
     expect(attempts).toContainEqual({ ok: true, data: { id: cancelTarget.id } });
     expect(attempts).toContainEqual(transactionNotFound);
-    expect(revalidatePath.mock.calls).toEqual([["/keuangan"], ["/"]]);
+    expect(revalidatePath.mock.calls).toEqual([["/keuangan"], ["/beranda"], ["/"]]);
     expect(readResult(await getTransaction({ id: cancelTarget.id }))).toMatchObject({
       cancelledAt: expect.any(Date),
       cancelledBy: adminIdA,

@@ -17,6 +17,7 @@ import { cashCategories, cashTransactions, groups, organizations, residents, use
 import { secureAction } from "@/lib/action";
 import { groupScoped, scoped } from "@/lib/scope";
 import type { CashCategoryMetadata, CashTransactionType } from "./schema";
+import { buildCashTracking } from "./tracking";
 import {
   emptyInputSchema,
   reportSchema,
@@ -385,6 +386,140 @@ const listTrackingTransactionsAction = secureAction({
   },
 });
 
+export type RecentCashTransaction = {
+  id: string;
+  type: CashTransactionType;
+  transactionDate: string;
+  description: string;
+  amount: number;
+};
+
+const listRecentTransactionsAction = secureAction({
+  kind: "read",
+  module: "keuangan",
+  action: "lihat",
+  schema: emptyInputSchema,
+  async handler({ db, orgId, groupId }) {
+    const scope = groupScoped(orgId, groupId);
+    return db
+      .select({
+        id: cashTransactions.id,
+        type: cashTransactions.type,
+        transactionDate: cashTransactions.transactionDate,
+        description: cashTransactions.description,
+        amount: cashTransactions.amount,
+      })
+      .from(cashTransactions)
+      .where(scope.where(cashTransactions, isNull(cashTransactions.cancelledAt)))
+      .orderBy(
+        desc(cashTransactions.transactionDate),
+        desc(cashTransactions.createdAt),
+        desc(cashTransactions.id),
+      )
+      .limit(5);
+  },
+});
+
+export type CashDuesSummary = {
+  year: number;
+  residentCount: number;
+  arrearsCount: number;
+  arrearsAmount: number;
+  startMonth: string | null;
+};
+
+const getDuesSummaryAction = secureAction({
+  kind: "read",
+  module: "keuangan",
+  action: "lihat",
+  schema: emptyInputSchema,
+  async handler({ db, orgId, groupId }) {
+    const scope = groupScoped(orgId, groupId);
+    const today = getTodayInJakarta();
+    const year = Number(today.slice(0, 4));
+
+    const [category] = await db
+      .select({
+        id: cashCategories.id,
+        metadata: cashCategories.metadata,
+      })
+      .from(cashCategories)
+      .where(scope.where(cashCategories, eq(cashCategories.type, "kas_rutin")))
+      .orderBy(
+        sql`${cashCategories.archivedAt} is not null`,
+        asc(cashCategories.name),
+        asc(cashCategories.id),
+      )
+      .limit(1);
+
+    if (!category) {
+      return {
+        year,
+        residentCount: 0,
+        arrearsCount: 0,
+        arrearsAmount: 0,
+        startMonth: null,
+      };
+    }
+
+    const [residentRows, transactionRows] = await Promise.all([
+      db
+        .select({
+          id: residents.id,
+          name: residents.name,
+          address: residents.address,
+        })
+        .from(residents)
+        .where(scope.where(residents, isNull(residents.archivedAt)))
+        .orderBy(asc(residents.name), asc(residents.id)),
+      db
+        .select({
+          residentId: cashTransactions.residentId,
+          categoryId: cashTransactions.categoryId,
+          amount: cashTransactions.amount,
+          transactionDate: cashTransactions.transactionDate,
+          periodMonth: cashTransactions.periodMonth,
+          cancelledAt: cashTransactions.cancelledAt,
+        })
+        .from(cashTransactions)
+        .where(
+          scope.where(
+            cashTransactions,
+            eq(cashTransactions.type, "kas_rutin"),
+            eq(cashTransactions.categoryId, category.id),
+            isNull(cashTransactions.cancelledAt),
+            gte(cashTransactions.periodMonth, `${year}-01-01`),
+            lte(cashTransactions.periodMonth, `${year}-12-31`),
+          ),
+        )
+        .orderBy(
+          asc(cashTransactions.periodMonth),
+          asc(cashTransactions.transactionDate),
+          asc(cashTransactions.id),
+        ),
+    ]);
+
+    const tracking = buildCashTracking({
+      year,
+      today,
+      residents: residentRows,
+      transactions: transactionRows,
+      startMonth: category.metadata.duesStartMonth,
+    });
+
+    return {
+      year,
+      residentCount: tracking.rows.length,
+      arrearsCount: tracking.arrearsCount,
+      arrearsAmount: tracking.rows.reduce(
+        (total, row) => total + row.arrears * tracking.nominal,
+        0,
+      ),
+      startMonth: tracking.startMonth,
+    };
+  },
+});
+
 const getOrganizationNameAction = secureAction({
   kind: "read",
   module: "keuangan",
@@ -647,6 +782,16 @@ export async function listActiveResidents(input: unknown) {
 export async function listTrackingTransactions(input: unknown) {
   "use server";
   return listTrackingTransactionsAction(input);
+}
+
+export async function listRecentCashTransactions(input: unknown) {
+  "use server";
+  return listRecentTransactionsAction(input);
+}
+
+export async function getCashDuesSummary(input: unknown) {
+  "use server";
+  return getDuesSummaryAction(input);
 }
 
 export async function getCashOrganizationName(input: unknown) {

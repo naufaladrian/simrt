@@ -234,7 +234,7 @@ describeWithDatabase("aksi dan pembacaan Kegiatan", () => {
       }),
     );
     expect(created.id).toEqual(expect.any(String));
-    expect(mocks.revalidatePath.mock.calls).toEqual([["/kegiatan"], ["/"]]);
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/kegiatan"], ["/beranda"], ["/"]]);
 
     const [stored] = await connection.db
       .select({
