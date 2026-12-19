@@ -14,10 +14,14 @@ import {
   isNavItemActive,
 } from "./nav-items";
 
-export function BottomNav() {
+export function BottomNav({ visibleHrefs }: { visibleHrefs?: string[] }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuActive = !PRIMARY_MOBILE_ITEMS.some((item) =>
+  const visible = (item: (typeof NAV_ITEMS)[number]) =>
+    !visibleHrefs || visibleHrefs.includes(item.href);
+  const primaryItems = PRIMARY_MOBILE_ITEMS.filter(visible);
+  const items = NAV_ITEMS.filter(visible);
+  const menuActive = !primaryItems.some((item) =>
     isNavItemActive(pathname, item.href),
   );
 
@@ -27,8 +31,13 @@ export function BottomNav() {
         aria-label="Menu utama"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden"
       >
-        <ul className="grid grid-cols-5">
-          {PRIMARY_MOBILE_ITEMS.map((item) => {
+        <ul
+          className="grid"
+          style={{
+            gridTemplateColumns: `repeat(${primaryItems.length + 1}, minmax(0, 1fr))`,
+          }}
+        >
+          {primaryItems.map((item) => {
             const active = isNavItemActive(pathname, item.href);
             const Icon = item.icon;
 
@@ -105,7 +114,7 @@ export function BottomNav() {
       >
         <nav aria-label="Menu lengkap">
           <ul className="space-y-1">
-            {NAV_ITEMS.map((item) => {
+            {items.map((item) => {
               const active = isNavItemActive(pathname, item.href);
               const Icon = item.icon;
 

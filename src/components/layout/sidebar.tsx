@@ -7,8 +7,11 @@ import { cn } from "@/components/ui/cn";
 import { LogoutForm } from "@/modules/auth/components/logout-form";
 import { NAV_ITEMS, isNavItemActive } from "./nav-items";
 
-export function Sidebar() {
+export function Sidebar({ visibleHrefs }: { visibleHrefs?: string[] }) {
   const pathname = usePathname();
+  const items = visibleHrefs
+    ? NAV_ITEMS.filter((item) => visibleHrefs.includes(item.href))
+    : NAV_ITEMS;
 
   return (
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-neutral-200 bg-white lg:flex print:hidden">
@@ -31,7 +34,7 @@ export function Sidebar() {
 
       <nav aria-label="Menu utama" className="flex-1 overflow-y-auto px-3 py-4">
         <ul className="space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {items.map((item) => {
             const active = isNavItemActive(pathname, item.href);
             const Icon = item.icon;
 

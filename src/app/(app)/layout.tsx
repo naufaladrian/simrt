@@ -1,16 +1,43 @@
 import type { ReactNode } from "react";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { AppHeader } from "@/components/layout/app-header";
+import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { Sidebar } from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
+import {
+  can,
+  getSessionPermissions,
+  type PermissionModule,
+} from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { getSessionGroupName } from "@/modules/auth/queries";
 
 export const instant = false;
 
+const navPermissionModules: Record<string, PermissionModule> = {
+  "/warga": "warga",
+  "/keuangan": "keuangan",
+  "/kegiatan": "kegiatan",
+  "/dokumentasi": "dokumentasi",
+  "/struktur": "struktur",
+  "/pengaturan": "pengaturan",
+};
+
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
-  const groupName = await getSessionGroupName(session);
+  const [groupName, permissions] = await Promise.all([
+    getSessionGroupName(session),
+    getSessionPermissions(session),
+  ]);
+  const visibleHrefs = NAV_ITEMS.filter((item) => {
+    const permissionModule = navPermissionModules[item.href];
+
+    if (!permissionModule) {
+      return true;
+    }
+
+    return permissions ? can(permissions, permissionModule, "lihat") : false;
+  }).map((item) => item.href);
 
   return (
     <ToastProvider>
@@ -19,7 +46,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           Lewati ke konten utama
         </a>
 
-        <Sidebar />
+        <Sidebar visibleHrefs={visibleHrefs} />
 
         <div className="lg:pl-64 print:pl-0">
           <AppHeader groupName={groupName} />
@@ -32,7 +59,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           </main>
         </div>
 
-        <BottomNav />
+        <BottomNav visibleHrefs={visibleHrefs} />
       </div>
     </ToastProvider>
   );

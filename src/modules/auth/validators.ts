@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  permissionActions,
+  permissionModules,
+  sensitiveResidentAction,
+} from "@/lib/permissions";
 
 // Aturan kata sandi hanya panjang; tidak ada syarat komposisi karakter.
 export const passwordSchema = z
@@ -92,3 +97,90 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+const roleNameSchema = z
+  .string({ error: "Nama peran wajib diisi." })
+  .trim()
+  .min(1, "Nama peran wajib diisi.")
+  .max(60, "Nama peran maksimal 60 karakter.");
+
+const roleDescriptionSchema = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z
+    .string({ error: "Deskripsi harus berupa teks." })
+    .trim()
+    .max(200, "Deskripsi maksimal 200 karakter.")
+    .optional(),
+);
+
+export const rolePermissionSchema = z
+  .object({
+    module: z.enum(permissionModules, { error: "Modul izin tidak valid." }),
+    action: z.enum(permissionActions, { error: "Aksi izin tidak valid." }),
+  })
+  .superRefine((permission, ctx) => {
+    if (
+      permission.action === sensitiveResidentAction &&
+      permission.module !== "warga"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["action"],
+        message: "Izin lihat data sensitif hanya tersedia untuk modul Warga.",
+      });
+    }
+  });
+
+export type RolePermissionInput = z.infer<typeof rolePermissionSchema>;
+
+const rolePermissionListSchema = z
+  .array(rolePermissionSchema, { error: "Daftar izin tidak valid." })
+  .max(100, "Daftar izin terlalu banyak.")
+  .transform((permissions) => {
+    const unique = new Map<string, RolePermissionInput>();
+
+    for (const permission of permissions) {
+      unique.set(`${permission.module}.${permission.action}`, permission);
+    }
+
+    return [...unique.values()];
+  });
+
+export const createGroupRoleSchema = z
+  .object({
+    name: roleNameSchema,
+    description: roleDescriptionSchema,
+    permissions: rolePermissionListSchema.default([]),
+  })
+  .strict();
+
+export type CreateGroupRoleInput = z.infer<typeof createGroupRoleSchema>;
+
+export const updateGroupRoleSchema = z
+  .object({
+    roleId: z.uuid({ error: "Peran tidak valid." }),
+    name: roleNameSchema,
+    description: roleDescriptionSchema,
+    permissions: rolePermissionListSchema,
+  })
+  .strict();
+
+export type UpdateGroupRoleInput = z.infer<typeof updateGroupRoleSchema>;
+
+export const archiveGroupRoleSchema = z
+  .object({
+    roleId: z.uuid({ error: "Peran tidak valid." }),
+    reason: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z
+        .string({ error: "Alasan harus berupa teks." })
+        .trim()
+        .max(300, "Alasan maksimal 300 karakter.")
+        .optional(),
+    ),
+  })
+  .strict();
+
+export type ArchiveGroupRoleInput = z.infer<typeof archiveGroupRoleSchema>;

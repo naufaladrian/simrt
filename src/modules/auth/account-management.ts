@@ -149,7 +149,8 @@ export const createGroupAccount = secureAction<
           isNull(roles.archivedAt),
         ),
       )
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!role) {
       throw new AccountManagementError(ROLE_NOT_FOUND_MESSAGE, "ROLE_NOT_FOUND");
@@ -242,7 +243,8 @@ export const changeGroupAccountRole = secureAction<
           isNull(roles.archivedAt),
         ),
       )
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!role) {
       throw new AccountManagementError(ROLE_NOT_FOUND_MESSAGE, "ROLE_NOT_FOUND");

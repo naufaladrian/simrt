@@ -33,6 +33,12 @@ export type PermissionModule = (typeof permissionModules)[number];
 export type PermissionAction = (typeof permissionActions)[number];
 export type StandardPermissionAction = (typeof standardPermissionActions)[number];
 
+export function supportedActionsForModule(
+  module: PermissionModule,
+): readonly PermissionAction[] {
+  return module === "warga" ? permissionActions : standardPermissionActions;
+}
+
 export type Permission =
   | { module: "warga"; action: PermissionAction }
   | { module: Exclude<PermissionModule, "warga">; action: StandardPermissionAction };

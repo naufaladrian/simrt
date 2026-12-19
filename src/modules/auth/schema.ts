@@ -28,6 +28,7 @@ export const groupType = pgEnum("group_type", ["bapak", "ibu"]);
 export const ORGANIZATION_SLUG_UNIQUE_CONSTRAINT =
   "organizations_slug_unique";
 export const USER_USERNAME_UNIQUE_CONSTRAINT = "users_username_unique";
+export const ROLE_NAME_UNIQUE_CONSTRAINT = "roles_org_id_group_id_name_unique";
 
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),

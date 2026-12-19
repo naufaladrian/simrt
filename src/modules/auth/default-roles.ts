@@ -88,3 +88,7 @@ export function getDefaultRoles(): DefaultRole[] {
     },
   ];
 }
+
+export function isDefaultRoleName(name: string): boolean {
+  return getDefaultRoles().some((role) => role.name === name);
+}

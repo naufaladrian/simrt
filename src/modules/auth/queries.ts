@@ -2,11 +2,19 @@ import "server-only";
 
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
-import { getSessionPermissions } from "@/lib/permissions";
+import {
+  getSessionPermissions,
+  permissionActions,
+  permissionModules,
+  supportedActionsForModule,
+  type PermissionAction,
+  type PermissionModule,
+} from "@/lib/permissions";
 import { groupScoped, scoped } from "@/lib/scope";
 import type { Session } from "@/lib/session";
+import { getDefaultRoles, isDefaultRoleName } from "./default-roles";
 import { isActiveSuperAdmin } from "./guards";
-import { groups, organizations, roles, users } from "./schema";
+import { groups, organizations, rolePermissions, roles, users } from "./schema";
 
 /** Registrasi hanya terbuka saat belum ada organisasi sama sekali. */
 export async function isRegistrationOpen(): Promise<boolean> {
@@ -218,5 +226,160 @@ export async function getFirstGroupAdminSetup(
     isSuperAdmin: true,
     canCreate: !existingAdmin,
     targetGroupName: targetGroup.name,
+  };
+}
+
+
+export type GroupRolePermission = {
+  module: PermissionModule;
+  action: PermissionAction;
+};
+
+export type GroupRoleSummary = {
+  id: string;
+  name: string;
+  description: string | null;
+  isDefaultAdmin: boolean;
+  isDefault: boolean;
+  archived: boolean;
+  archiveReason: string | null;
+  permissions: GroupRolePermission[];
+  userCount: number;
+};
+
+export type GroupPermissionMatrixRow = {
+  module: PermissionModule;
+  actions: PermissionAction[];
+};
+
+export type GroupRoleManagement = {
+  groupName: string;
+  roles: GroupRoleSummary[];
+  permissionMatrix: GroupPermissionMatrixRow[];
+};
+
+const moduleOrder = new Map(
+  permissionModules.map((module, index) => [module, index]),
+);
+const actionOrder = new Map(
+  permissionActions.map((action, index) => [action, index]),
+);
+const defaultRoleOrder = new Map(
+  getDefaultRoles().map((role, index) => [role.name, index]),
+);
+
+/**
+ * Daftar peran kelompok sesi (bawaan, khusus, dan arsip) beserta izinnya.
+ * Hanya Super Admin aktif yang mendapat data; permintaan lain menerima null.
+ */
+export async function getGroupRoleManagement(
+  session: Session,
+): Promise<GroupRoleManagement | null> {
+  const db = getDb();
+  const { orgId, groupId, roleId } = session.user;
+
+  if (!(await isActiveSuperAdmin(db, { orgId, groupId, roleId }))) {
+    return null;
+  }
+
+  const scope = groupScoped(orgId, groupId);
+  const [groupName, roleRows, permissionRows, userRows] = await Promise.all([
+    getSessionGroupName(session),
+    db
+      .select({
+        id: roles.id,
+        name: roles.name,
+        description: roles.description,
+        isDefaultAdmin: roles.isDefaultAdmin,
+        archivedAt: roles.archivedAt,
+        archiveReason: roles.archiveReason,
+      })
+      .from(roles)
+      .where(scope.where(roles)),
+    db
+      .select({
+        roleId: rolePermissions.roleId,
+        module: rolePermissions.module,
+        action: rolePermissions.action,
+      })
+      .from(rolePermissions)
+      .where(scope.where(rolePermissions)),
+    db
+      .select({ roleId: users.roleId })
+      .from(users)
+      .where(scope.where(users)),
+  ]);
+
+  const permissionsByRole = new Map<string, GroupRolePermission[]>();
+
+  for (const row of permissionRows) {
+    const list = permissionsByRole.get(row.roleId) ?? [];
+    list.push({ module: row.module, action: row.action });
+    permissionsByRole.set(row.roleId, list);
+  }
+
+  for (const list of permissionsByRole.values()) {
+    list.sort((left, right) => {
+      const moduleDifference =
+        (moduleOrder.get(left.module) ?? 0) -
+        (moduleOrder.get(right.module) ?? 0);
+
+      if (moduleDifference !== 0) return moduleDifference;
+
+      return (
+        (actionOrder.get(left.action) ?? 0) -
+        (actionOrder.get(right.action) ?? 0)
+      );
+    });
+  }
+
+  const userCountByRole = new Map<string, number>();
+
+  for (const row of userRows) {
+    userCountByRole.set(row.roleId, (userCountByRole.get(row.roleId) ?? 0) + 1);
+  }
+
+  const mappedRoles: GroupRoleSummary[] = roleRows.map((role) => {
+    const archived = role.archivedAt !== null;
+
+    return {
+      id: role.id,
+      name: role.name,
+      description: role.description,
+      isDefaultAdmin: role.isDefaultAdmin,
+      isDefault: role.isDefaultAdmin || isDefaultRoleName(role.name),
+      archived,
+      archiveReason: role.archiveReason,
+      permissions: permissionsByRole.get(role.id) ?? [],
+      userCount: userCountByRole.get(role.id) ?? 0,
+    };
+  });
+
+  mappedRoles.sort((left, right) => {
+    if (left.archived !== right.archived) {
+      return left.archived ? 1 : -1;
+    }
+
+    if (left.isDefault !== right.isDefault) {
+      return left.isDefault ? -1 : 1;
+    }
+
+    if (left.isDefault && right.isDefault) {
+      return (
+        (defaultRoleOrder.get(left.name) ?? Number.MAX_SAFE_INTEGER) -
+        (defaultRoleOrder.get(right.name) ?? Number.MAX_SAFE_INTEGER)
+      );
+    }
+
+    return left.name.localeCompare(right.name, "id");
+  });
+
+  return {
+    groupName,
+    roles: mappedRoles,
+    permissionMatrix: permissionModules.map((module) => ({
+      module,
+      actions: [...supportedActionsForModule(module)],
+    })),
   };
 }

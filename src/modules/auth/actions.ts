@@ -31,6 +31,14 @@ import {
 import { hashPassword, verifyPassword } from "./password";
 import { consumeAttempt, resetRateLimit } from "./rate-limit";
 import {
+  archiveGroupRole,
+  createGroupRole,
+  updateGroupRole,
+  type ArchivedGroupRoleData,
+  type CreatedGroupRoleData,
+  type UpdatedGroupRoleData,
+} from "./role-management";
+import {
   registerOrganization,
   registerOrganizationSchema,
 } from "./register";
@@ -301,6 +309,46 @@ export async function disableGroupAccountAction(
   input: unknown,
 ): Promise<ActionResult<DisabledGroupAccountData>> {
   const result = await disableGroupAccount(input);
+
+  if (result.ok) {
+    revalidatePath("/pengaturan");
+  }
+
+  return result;
+}
+
+/**
+ * Membuat peran khusus untuk kelompok sesi. Izin yang tidak dipilih tidak
+ * disimpan sehingga ditolak secara default.
+ */
+export async function createGroupRoleAction(
+  input: unknown,
+): Promise<ActionResult<CreatedGroupRoleData>> {
+  const result = await createGroupRole(input);
+
+  if (result.ok) {
+    revalidatePath("/pengaturan");
+  }
+
+  return result;
+}
+
+export async function updateGroupRoleAction(
+  input: unknown,
+): Promise<ActionResult<UpdatedGroupRoleData>> {
+  const result = await updateGroupRole(input);
+
+  if (result.ok) {
+    revalidatePath("/pengaturan");
+  }
+
+  return result;
+}
+
+export async function archiveGroupRoleAction(
+  input: unknown,
+): Promise<ActionResult<ArchivedGroupRoleData>> {
+  const result = await archiveGroupRole(input);
 
   if (result.ok) {
     revalidatePath("/pengaturan");
