@@ -39,6 +39,11 @@ export const organizations = pgTable("organizations", {
   kelurahanDesa: text("kelurahan_desa"),
   kecamatan: text("kecamatan"),
   kotaKabupaten: text("kota_kabupaten"),
+  address: text("address"),
+  description: text("description"),
+  rulesDraft: text("rules_draft").notNull().default(""),
+  rulesPublished: text("rules_published"),
+  rulesPublishedAt: timestamp("rules_published_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

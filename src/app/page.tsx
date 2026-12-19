@@ -15,6 +15,11 @@ import {
   getPublicAnnouncements,
   type PublicAnnouncement,
 } from "@/modules/kegiatan/queries";
+import { PublicOrganizationProfile } from "@/modules/pengaturan/components/public-organization-profile";
+import {
+  getPublicOrganizationProfile,
+  type PublicOrganizationProfile as PublicOrganizationProfileData,
+} from "@/modules/pengaturan/queries";
 
 export const metadata: Metadata = {
   title: "Halaman Publik",
@@ -31,21 +36,25 @@ export default async function PublicHomePage() {
   await connection();
   let state: PublicPortalState;
   let readyAnnouncements: ReadyAnnouncements | null = null;
+  let readyProfile: PublicOrganizationProfileData | null = null;
 
   try {
-    const [cashState, announcementState] = await Promise.all([
+    const [cashState, announcementState, profileState] = await Promise.all([
       getPublicCashPortal(),
       getPublicAnnouncements(),
+      getPublicOrganizationProfile(),
     ]);
 
     if (
       cashState.status === "empty" ||
-      announcementState.status === "empty"
+      announcementState.status === "empty" ||
+      profileState.status === "empty"
     ) {
       state = { status: "empty" };
     } else if (
       cashState.status === "ambiguous" ||
-      announcementState.status === "ambiguous"
+      announcementState.status === "ambiguous" ||
+      profileState.status === "ambiguous"
     ) {
       state = { status: "ambiguous" };
     } else {
@@ -54,6 +63,7 @@ export default async function PublicHomePage() {
         organization: cashState.organization,
         announcements: announcementState.announcements,
       };
+      readyProfile = profileState.organization;
     }
   } catch (error) {
     console.error(
@@ -63,6 +73,10 @@ export default async function PublicHomePage() {
     state = { status: "error" };
   }
 
+  const profile: ReactNode = readyProfile ? (
+    <PublicOrganizationProfile profile={readyProfile} />
+  ) : null;
+
   const announcements: ReactNode = readyAnnouncements ? (
     <PublicAnnouncements
       organization={readyAnnouncements.organization}
@@ -70,5 +84,11 @@ export default async function PublicHomePage() {
     />
   ) : null;
 
-  return <PublicPortal state={state} announcements={announcements} />;
+  return (
+    <PublicPortal
+      state={state}
+      profile={profile}
+      announcements={announcements}
+    />
+  );
 }

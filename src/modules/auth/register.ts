@@ -4,6 +4,7 @@ import { randomInt } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type Database } from "@/db";
+import { organizationIdentitySchema } from "@/lib/organization";
 import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
 import { getDefaultRoles } from "./default-roles";
@@ -21,14 +22,6 @@ import {
 } from "./schema";
 import { generateUniqueSlug, SlugGenerationError } from "./slug";
 import { passwordSchema, usernameSchema } from "./validators";
-
-const optionalText = (max: number, message: string) =>
-  z
-    .string()
-    .trim()
-    .max(max, message)
-    .optional()
-    .transform((value) => (value === "" ? undefined : value));
 
 const MAX_SLUG_ATTEMPTS = 10;
 const SLUG_CONFLICT_MESSAGE =
@@ -48,25 +41,7 @@ function randomSlugSuffix(): string {
   ).join("");
 }
 
-export const registerOrganizationSchema = z.object({
-  orgName: z
-    .string()
-    .trim()
-    .min(1, "Nama RT/RW wajib diisi.")
-    .max(120, "Nama RT/RW terlalu panjang."),
-  rt: z
-    .string()
-    .trim()
-    .min(1, "Nomor RT wajib diisi.")
-    .max(10, "Nomor RT terlalu panjang."),
-  rw: z
-    .string()
-    .trim()
-    .min(1, "Nomor RW wajib diisi.")
-    .max(10, "Nomor RW terlalu panjang."),
-  kelurahan: optionalText(120, "Nama kelurahan terlalu panjang."),
-  kecamatan: optionalText(120, "Nama kecamatan terlalu panjang."),
-  kota: optionalText(120, "Nama kota terlalu panjang."),
+export const registerOrganizationSchema = organizationIdentitySchema.extend({
   groupType: z.enum(groupType.enumValues, { error: "Kelompok tidak valid." }).default("bapak"),
   admin: z.object({
     name: z

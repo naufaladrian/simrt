@@ -3,6 +3,8 @@ import Link from "next/link";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { cn } from "@/components/ui/cn";
+import { formatDateTime } from "@/lib/format";
+import { can, getSessionPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { FirstGroupAdminForm } from "@/modules/auth/components/first-group-admin-form";
 import { GroupAccountManager } from "@/modules/auth/components/group-account-manager";
@@ -12,6 +14,9 @@ import {
   getGroupAccountManagement,
   getGroupRoleManagement,
 } from "@/modules/auth/queries";
+import { ProfileForm } from "@/modules/pengaturan/components/profile-form";
+import { RulesEditor } from "@/modules/pengaturan/components/rules-editor";
+import { getOrganizationProfile } from "@/modules/pengaturan/queries";
 
 export const metadata: Metadata = {
   title: "Pengaturan",
@@ -19,9 +24,20 @@ export const metadata: Metadata = {
 
 export const instant = false;
 
-type PengaturanSection = "umum" | "akun" | "peran";
+type PengaturanSection =
+  | "umum"
+  | "profil"
+  | "tata-tertib"
+  | "akun"
+  | "peran";
 
-const sectionValues = ["umum", "akun", "peran"] as const;
+const sectionValues = [
+  "umum",
+  "profil",
+  "tata-tertib",
+  "akun",
+  "peran",
+] as const;
 
 function normalizeSection(value: unknown): PengaturanSection {
   return typeof value === "string" &&
@@ -38,15 +54,38 @@ export default async function PengaturanPage({
   searchParams,
 }: PageProps<"/pengaturan">) {
   const [params, session] = await Promise.all([searchParams, requireSession()]);
-  const [setup, accountManagement, roleManagement] = await Promise.all([
+  const [
+    setup,
+    accountManagement,
+    roleManagement,
+    profile,
+    permissions,
+  ] = await Promise.all([
     getFirstGroupAdminSetup(session),
     getGroupAccountManagement(session),
     getGroupRoleManagement(session),
+    getOrganizationProfile(session),
+    getSessionPermissions(session),
   ]);
+
+  const canViewOrganizationSettings =
+    permissions !== null &&
+    (can(permissions, "pengaturan", "lihat") ||
+      can(permissions, "pengaturan", "ubah") ||
+      can(permissions, "pengaturan", "publikasi"));
+  const canEditOrganization =
+    permissions !== null && can(permissions, "pengaturan", "ubah");
+  const canPublishOrganization =
+    permissions !== null && can(permissions, "pengaturan", "publikasi");
 
   const tabs: Array<{ id: PengaturanSection; label: string }> = [
     { id: "umum", label: "Umum" },
   ];
+
+  if (canViewOrganizationSettings) {
+    tabs.push({ id: "profil", label: "Profil RT" });
+    tabs.push({ id: "tata-tertib", label: "Tata Tertib" });
+  }
 
   if (accountManagement) {
     tabs.push({ id: "akun", label: "Akun Pengurus" });
@@ -148,6 +187,85 @@ export default async function PengaturanPage({
               )}
             </section>
           </div>
+        ) : null}
+
+        {section === "profil" ? (
+          <section
+            aria-labelledby="profil-rt"
+            className="max-w-3xl rounded-lg border border-neutral-200 bg-white p-4 sm:p-6"
+          >
+            <h2
+              id="profil-rt"
+              className="text-base font-semibold text-neutral-900"
+            >
+              Profil RT
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-neutral-600">
+              Profil tingkat RT/RW berlaku untuk kedua kelompok. Hanya field
+              publik yang ditampilkan di halaman publik.
+            </p>
+
+            {profile ? (
+              <div className="mt-5">
+                <ProfileForm
+                  profile={{
+                    id: profile.id,
+                    name: profile.name,
+                    rt: profile.rt,
+                    rw: profile.rw,
+                    kelurahanDesa: profile.kelurahanDesa,
+                    kecamatan: profile.kecamatan,
+                    kotaKabupaten: profile.kotaKabupaten,
+                    address: profile.address,
+                    description: profile.description,
+                  }}
+                  canEdit={canEditOrganization}
+                />
+              </div>
+            ) : (
+              <p className="mt-4 rounded-md bg-neutral-100 p-4 text-sm text-neutral-600">
+                Profil RT tidak ditemukan.
+              </p>
+            )}
+          </section>
+        ) : null}
+
+        {section === "tata-tertib" ? (
+          <section
+            aria-labelledby="tata-tertib"
+            className="max-w-5xl rounded-lg border border-neutral-200 bg-white p-4 sm:p-6"
+          >
+            <h2
+              id="tata-tertib"
+              className="text-base font-semibold text-neutral-900"
+            >
+              Tata Tertib
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-neutral-600">
+              Tata tertib tingkat RT/RW berlaku untuk kedua kelompok. Hanya
+              salinan yang dipublikasikan yang tampil di halaman publik.
+            </p>
+
+            {profile ? (
+              <div className="mt-5">
+                <RulesEditor
+                  initialDraft={profile.rulesDraft}
+                  initialPublished={profile.rulesPublished}
+                  initialPublishedAtLabel={
+                    profile.rulesPublishedAt
+                      ? formatDateTime(profile.rulesPublishedAt)
+                      : null
+                  }
+                  canEdit={canEditOrganization}
+                  canPublish={canPublishOrganization}
+                />
+              </div>
+            ) : (
+              <p className="mt-4 rounded-md bg-neutral-100 p-4 text-sm text-neutral-600">
+                Tata tertib RT belum tersedia.
+              </p>
+            )}
+          </section>
         ) : null}
 
         {section === "akun" && accountManagement ? (

@@ -214,9 +214,11 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
 
 export function PublicPortal({
   state,
+  profile,
   announcements,
 }: {
   state: PublicPortalState;
+  profile?: ReactNode;
   announcements?: ReactNode;
 }) {
   if (state.status === "empty") {
@@ -299,6 +301,8 @@ export function PublicPortal({
           </div>
         </div>
       </section>
+
+      {profile}
 
       {announcements}
 
