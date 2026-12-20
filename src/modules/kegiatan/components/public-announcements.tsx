@@ -1,4 +1,3 @@
-import { CalendarIcon } from "@/components/layout/icons";
 import { cn } from "@/components/ui/cn";
 import type { PublicAnnouncement } from "../queries";
 import {
@@ -16,39 +15,32 @@ export function PublicAnnouncements({
   return (
     <section
       aria-labelledby="judul-pengumuman-warga"
-      className="mt-8 space-y-4"
+      className="mt-12 sm:mt-16"
     >
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-brand-100 text-brand-700"
+      <div className="border-b border-neutral-200 pb-5">
+        <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-700">
+          <span aria-hidden="true" className="h-px w-5 bg-brand-600" />
+          Kabar terbaru
+        </p>
+        <h2
+          id="judul-pengumuman-warga"
+          className="mt-2 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl"
         >
-          <CalendarIcon className="h-5 w-5" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-700">
-            Kabar terbaru
-          </p>
-          <h2
-            id="judul-pengumuman-warga"
-            className="mt-0.5 text-2xl font-bold tracking-tight text-neutral-900"
-          >
-            Pengumuman Warga
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-neutral-600">
-            Poster pengumuman resmi {organization.name}.
-          </p>
-        </div>
+          Pengumuman Warga
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-neutral-600">
+          Poster pengumuman resmi {organization.name}.
+        </p>
       </div>
 
       {announcements.length === 0 ? (
-        <p className="rounded-md border border-neutral-200 bg-white p-5 text-sm text-neutral-600">
+        <p className="mt-6 text-sm leading-6 text-neutral-600">
           Belum ada pengumuman kegiatan.
         </p>
       ) : (
         <div
           className={cn(
-            "grid items-start gap-4",
+            "mt-6 grid items-start gap-5",
             announcements.length > 1 && "md:grid-cols-2",
           )}
         >

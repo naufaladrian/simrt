@@ -1,13 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 
-import {
-  AlertTriangleIcon,
-  CalendarIcon,
-  InboxIcon,
-  UsersIcon,
-  WalletIcon,
-} from "@/components/layout/icons";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -19,16 +12,6 @@ import type {
 } from "../queries";
 
 export type PublicPortalState = PublicCashPortal | { status: "error" };
-
-function getInitials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const initials = words
-    .slice(0, 2)
-    .map((word) => word[0]?.toUpperCase() ?? "")
-    .join("");
-
-  return initials || "RT";
-}
 
 function getOrganizationLocation(
   organization: PublicOrganizationIdentity,
@@ -58,126 +41,12 @@ function summarizeGroups(groups: PublicGroupCash[]) {
   );
 }
 
-function LocationIcon(props: { className?: string }) {
+function Kicker({ children }: { children: ReactNode }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      {...props}
-    >
-      <path d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11Z" />
-      <circle cx="12" cy="10" r="2.5" />
-    </svg>
-  );
-}
-
-function TrendUpIcon(props: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      {...props}
-    >
-      <path d="m4 16 5-5 4 4 7-7" />
-      <path d="M15 8h5v5" />
-    </svg>
-  );
-}
-
-function TrendDownIcon(props: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      {...props}
-    >
-      <path d="m4 8 5 5 4-4 7 7" />
-      <path d="M15 16h5v-5" />
-    </svg>
-  );
-}
-
-function BrandMark({
-  name,
-  size = "md",
-}: {
-  name?: string;
-  size?: "sm" | "md" | "lg";
-}) {
-  const initials = name ? getInitials(name) : "RT";
-  const sizeClasses =
-    size === "lg"
-      ? "h-16 w-16 text-2xl sm:h-20 sm:w-20"
-      : size === "sm"
-        ? "h-9 w-9 text-[11px]"
-        : "h-11 w-11 text-sm";
-
-  return (
-    <span
-      className={cn(
-        "grid shrink-0 place-items-center rounded-full bg-brand-700 font-bold text-white",
-        sizeClasses,
-      )}
-      aria-hidden="true"
-    >
-      {initials}
-    </span>
-  );
-}
-
-function SectionHeading({
-  id,
-  icon,
-  kicker,
-  title,
-  description,
-}: {
-  id: string;
-  icon: ReactNode;
-  kicker: string;
-  title: string;
-  description?: string;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <span
-        aria-hidden="true"
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-brand-100 text-brand-700"
-      >
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-700">
-          {kicker}
-        </p>
-        <h2
-          id={id}
-          className="mt-0.5 text-2xl font-bold tracking-tight text-neutral-900"
-        >
-          {title}
-        </h2>
-        {description ? (
-          <p className="mt-1 text-sm leading-6 text-neutral-600">
-            {description}
-          </p>
-        ) : null}
-      </div>
-    </div>
+    <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-700">
+      <span aria-hidden="true" className="h-px w-5 bg-brand-600" />
+      {children}
+    </p>
   );
 }
 
@@ -198,22 +67,25 @@ function PublicShell({
         Lewati ke konten utama
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-neutral-200/80 bg-white/90 backdrop-blur print:hidden">
-        <div className="mx-auto flex h-16 w-full max-w-[1080px] items-center justify-between gap-3 px-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-neutral-50 print:hidden">
+        <div className="mx-auto flex h-16 w-full max-w-[1080px] items-center justify-between gap-4 px-4 sm:px-6">
           <Link
             href="/"
-            className="flex min-w-0 items-center gap-2.5 rounded-md"
+            className="flex min-w-0 items-center gap-2.5 rounded-sm"
           >
-            <BrandMark name={organization?.name} size="sm" />
-            <span className="truncate text-sm font-bold text-neutral-900 sm:text-base">
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 shrink-0 bg-brand-600"
+            />
+            <span className="truncate text-sm font-bold tracking-tight text-neutral-900 sm:text-base">
               {headerName}
             </span>
           </Link>
           <Link
             href="/masuk"
-            className={buttonClasses("secondary", "shrink-0 text-sm")}
+            className="inline-flex min-h-11 shrink-0 items-center text-sm font-semibold text-neutral-700 underline decoration-neutral-300 decoration-1 underline-offset-4 transition-colors hover:text-brand-700 hover:decoration-brand-500"
           >
-            Masuk Pengurus
+            Masuk pengurus
           </Link>
         </div>
       </header>
@@ -221,23 +93,16 @@ function PublicShell({
       <main
         id="konten-utama"
         tabIndex={-1}
-        className="mx-auto w-full max-w-[1080px] flex-1 scroll-mt-16 px-4 py-6 sm:px-6 sm:py-8"
+        className="mx-auto w-full max-w-[1080px] flex-1 scroll-mt-16 px-4 pb-4 pt-8 sm:px-6 sm:pt-12"
       >
         {children}
       </main>
 
-      <footer className="mt-12 border-t border-neutral-200 bg-white print:hidden">
-        <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-3 px-4 py-6 text-xs text-neutral-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p className="flex items-center gap-2 font-semibold text-neutral-700">
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-brand-500"
-            />
-            {footer}
-          </p>
+      <footer className="mt-16 border-t border-neutral-200 print:hidden">
+        <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-2 px-4 py-6 text-xs leading-5 text-neutral-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="font-semibold text-neutral-700">{footer}</p>
           <p className="max-w-md sm:text-right">
-            Dikelola transparan oleh pengurus RT. Data pribadi warga tidak
-            ditampilkan.
+            Halaman publik SIMRT. Data pribadi warga tidak ditampilkan.
           </p>
         </div>
       </footer>
@@ -256,54 +121,142 @@ function StatusNotice({
   description: string;
   action?: ReactNode;
 }) {
+  if (status === "error") {
+    return (
+      <p
+        role="alert"
+        className="border-l-2 border-danger bg-danger-bg px-4 py-3 text-sm leading-6 text-danger"
+      >
+        {description}
+      </p>
+    );
+  }
+
   return (
-    <div className="py-10">
-      {status === "error" ? (
-        <p
-          role="alert"
-          className="flex items-start gap-3 rounded-lg border border-danger/30 bg-danger-bg p-6 text-sm text-danger"
-        >
-          <AlertTriangleIcon className="mt-0.5 h-5 w-5 shrink-0" />
-          <span>{description}</span>
-        </p>
-      ) : (
-        <EmptyState
-          title={title}
-          description={description}
-          icon={
-            status === "ambiguous" ? (
-              <UsersIcon className="h-6 w-6" />
-            ) : (
-              <InboxIcon className="h-6 w-6" />
-            )
-          }
-          action={action}
-        />
-      )}
+    <div className="py-8">
+      <EmptyState title={title} description={description} action={action} />
     </div>
   );
 }
 
-function HeroStat({
-  label,
-  value,
-  icon,
+function Masthead({
+  organization,
+  location,
+  summary,
 }: {
-  label: string;
-  value: string;
-  icon: ReactNode;
+  organization: PublicOrganizationIdentity;
+  location: string;
+  summary: ReturnType<typeof summarizeGroups>;
 }) {
   return (
-    <div className="rounded-md border border-white/10 bg-white/10 px-4 py-3 backdrop-blur-sm">
-      <dt className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-brand-100">
-        <span aria-hidden="true" className="[&>svg]:h-3.5 [&>svg]:w-3.5">
-          {icon}
-        </span>
-        {label}
-      </dt>
-      <dd className="mt-1.5 text-lg font-bold tabular-nums text-white">
-        {value}
-      </dd>
+    <section aria-labelledby="judul-rt" className="pb-8 sm:pb-10">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Kicker>Portal warga</Kicker>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500">
+          RT {organization.rt} / RW {organization.rw}
+        </p>
+      </div>
+
+      <h1
+        id="judul-rt"
+        className="mt-5 max-w-3xl text-[2.125rem] font-bold leading-[1.08] tracking-tight text-neutral-900 wrap-anywhere sm:text-5xl"
+      >
+        {organization.name}
+      </h1>
+
+      {location ? (
+        <p className="mt-4 max-w-2xl text-sm leading-6 text-neutral-600">
+          {location}
+        </p>
+      ) : null}
+
+      <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-neutral-200 pt-5 sm:mt-10 sm:grid-cols-4">
+        <div>
+          <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500">
+            Saldo kas
+          </dt>
+          <dd className="mt-1 text-lg font-bold tabular-nums tracking-tight text-neutral-900 sm:text-2xl">
+            {formatRupiah(summary.balance)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500">
+            Pemasukan
+          </dt>
+          <dd className="mt-1 text-lg font-bold tabular-nums tracking-tight text-income sm:text-2xl">
+            {formatRupiah(summary.income)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500">
+            Pengeluaran
+          </dt>
+          <dd className="mt-1 text-lg font-bold tabular-nums tracking-tight text-expense sm:text-2xl">
+            {formatRupiah(summary.expense)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500">
+            Transaksi aktif
+          </dt>
+          <dd className="mt-1 text-lg font-bold tabular-nums tracking-tight text-neutral-900 sm:text-2xl">
+            {summary.transactions}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+type SectionLink = { href: string; label: string };
+
+function SectionNav({ links }: { links: SectionLink[] }) {
+  return (
+    <nav
+      aria-label="Navigasi bagian halaman"
+      className="sticky top-16 z-20 -mx-4 border-y border-neutral-200 bg-neutral-50 px-4 sm:mx-0 sm:px-0 print:hidden"
+    >
+      <ul className="flex gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {links.map((link) => (
+          <li key={link.href} className="shrink-0">
+            <a
+              href={link.href}
+              className="inline-flex min-h-11 items-center border-b-2 border-transparent pt-0.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-neutral-600 transition-colors hover:border-brand-600 hover:text-brand-700"
+            >
+              {link.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function SectionHeading({
+  id,
+  kicker,
+  title,
+  description,
+}: {
+  id: string;
+  kicker: string;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <div className="border-b border-neutral-200 pb-5">
+      <Kicker>{kicker}</Kicker>
+      <h2
+        id={id}
+        className="mt-2 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl"
+      >
+        {title}
+      </h2>
+      {description ? (
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-neutral-600">
+          {description}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -316,44 +269,47 @@ function MonthlyFlowChart({ group }: { group: PublicGroupCash }) {
   );
 
   return (
-    <figure className="rounded-md border border-neutral-200 bg-neutral-50 p-3">
+    <figure>
       <figcaption className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600">
         <span className="font-semibold text-neutral-700">
           Arus kas 12 bulan
         </span>
         <span className="flex items-center gap-3">
-          <span className="flex items-center gap-1">
+          <span className="flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className="h-2 w-2 rounded-full bg-income"
+              className="h-2 w-2 bg-income"
             />
             Masuk
           </span>
-          <span className="flex items-center gap-1">
+          <span className="flex items-center gap-1.5">
             <span
               aria-hidden="true"
-              className="h-2 w-2 rounded-full bg-expense"
+              className="h-2 w-2 bg-expense"
             />
             Keluar
           </span>
         </span>
       </figcaption>
 
-      <div className="flex items-end gap-1 sm:gap-1.5" aria-hidden="true">
+      <div
+        className="flex items-end gap-1 border-b border-neutral-200 pb-1.5 sm:gap-1.5"
+        aria-hidden="true"
+      >
         {months.map((month) => (
           <div
             key={month.month}
             className="flex min-w-0 flex-1 flex-col items-center gap-1.5"
           >
-            <div className="flex h-24 w-full items-end justify-center gap-[2px]">
+            <div className="flex h-20 w-full items-end justify-center gap-[2px]">
               <span
-                className="w-1/2 rounded-t-sm bg-income"
+                className="w-1/2 bg-income"
                 style={{
                   height: `${month.totalIn > 0 ? Math.max(4, (month.totalIn / max) * 100) : 0}%`,
                 }}
               />
               <span
-                className="w-1/2 rounded-t-sm bg-expense"
+                className="w-1/2 bg-expense/80"
                 style={{
                   height: `${month.totalOut > 0 ? Math.max(4, (month.totalOut / max) * 100) : 0}%`,
                 }}
@@ -371,33 +327,22 @@ function MonthlyFlowChart({ group }: { group: PublicGroupCash }) {
 
 function PublicCashCard({ group }: { group: PublicGroupCash }) {
   return (
-    <article className="overflow-hidden rounded-lg border border-neutral-200 bg-white tabular-nums shadow-sm">
-      <div className="flex items-center justify-between gap-3 border-b border-brand-100 bg-linear-to-r from-brand-50 to-white px-5 py-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-brand-700 text-white"
-          >
-            <WalletIcon className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-700">
-              Kas kelompok
-            </p>
-            <h3 className="truncate text-lg font-bold text-neutral-900">
-              Kas {group.groupName}
-            </h3>
-          </div>
+    <article className="overflow-hidden rounded-lg border border-neutral-200 bg-white tabular-nums">
+      <div className="px-5 pt-5 sm:px-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h3 className="text-lg font-bold tracking-tight text-neutral-900">
+            Kas {group.groupName}
+          </h3>
+          <p className="text-xs text-neutral-500">
+            {group.transactionCount > 0
+              ? `${group.transactionCount} transaksi aktif`
+              : "Belum ada transaksi"}
+          </p>
         </div>
-        <span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-brand-800 ring-1 ring-brand-200">
-          {group.transactionCount > 0
-            ? `${group.transactionCount} transaksi`
-            : "Belum ada transaksi"}
-        </span>
-      </div>
 
-      <div className="p-5">
-        <p className="text-sm text-neutral-600">Saldo saat ini</p>
+        <p className="mt-4 text-xs font-semibold uppercase tracking-[0.14em] text-neutral-500">
+          Saldo saat ini
+        </p>
         <p
           className={cn(
             "mt-1 text-3xl font-bold tracking-tight",
@@ -407,22 +352,16 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
           {formatRupiah(group.balance)}
         </p>
 
-        <dl className="mt-5 grid grid-cols-2 gap-3 text-xs text-neutral-600">
-          <div className="rounded-md bg-income-bg px-3 py-2.5">
-            <dt className="flex items-center gap-1.5">
-              <TrendUpIcon className="h-3.5 w-3.5 text-income" />
-              Pemasukan
-            </dt>
-            <dd className="mt-1 font-bold text-income sm:text-base">
+        <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-neutral-200 py-4 text-xs">
+          <div>
+            <dt className="text-neutral-500">Pemasukan</dt>
+            <dd className="mt-1 text-sm font-bold text-income sm:text-base">
               {formatRupiah(group.totalIncome)}
             </dd>
           </div>
-          <div className="rounded-md bg-expense-bg px-3 py-2.5">
-            <dt className="flex items-center gap-1.5">
-              <TrendDownIcon className="h-3.5 w-3.5 text-expense" />
-              Pengeluaran
-            </dt>
-            <dd className="mt-1 font-bold text-expense sm:text-base">
+          <div className="border-l border-neutral-200 pl-4">
+            <dt className="text-neutral-500">Pengeluaran</dt>
+            <dd className="mt-1 text-sm font-bold text-expense sm:text-base">
               {formatRupiah(group.totalExpense)}
             </dd>
           </div>
@@ -430,8 +369,8 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
       </div>
 
       <details className="group border-t border-neutral-200 text-sm">
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-5 py-3 font-semibold text-brand-700 hover:bg-neutral-50 [&::-webkit-details-marker]:hidden">
-          Rincian kas
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-5 py-3 font-semibold text-neutral-700 transition-colors hover:text-brand-700 sm:px-6 [&::-webkit-details-marker]:hidden">
+          Rincian 12 bulan terakhir
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -440,95 +379,66 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
-            className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180"
+            className="h-4 w-4 shrink-0 text-neutral-400 transition-transform group-open:rotate-180"
           >
             <path d="m6 9 6 6 6-6" />
           </svg>
         </summary>
 
-        <div className="space-y-4 px-5 pb-5">
+        <div className="space-y-5 border-t border-neutral-100 px-5 py-5 sm:px-6">
           <MonthlyFlowChart group={group} />
 
-          <div>
-            <h4 className="mb-2 font-bold text-neutral-900">
-              Rekap bulanan
-            </h4>
-            <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
-              <table className="w-full text-left text-sm">
-                <caption className="sr-only">
-                  Rekap pemasukan dan pengeluaran bulanan kas{" "}
-                  {group.groupName} 12 bulan terakhir
-                </caption>
-                <thead className="bg-neutral-50 text-neutral-500">
-                  <tr>
+          <div className="overflow-x-auto rounded-md border border-neutral-200">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">
+                Rekap pemasukan dan pengeluaran bulanan kas {group.groupName}{" "}
+                12 bulan terakhir
+              </caption>
+              <thead className="bg-neutral-50 text-neutral-500">
+                <tr>
+                  <th
+                    scope="col"
+                    className="px-3 py-2 text-xs font-semibold uppercase tracking-wide sm:px-4"
+                  >
+                    Bulan
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide sm:px-4"
+                  >
+                    Masuk
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide sm:px-4"
+                  >
+                    Keluar
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-200">
+                {group.monthly.map((month) => (
+                  <tr key={month.month}>
                     <th
-                      scope="col"
-                      className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wide"
+                      scope="row"
+                      className="px-3 py-2 text-left font-medium text-neutral-700 sm:px-4 sm:py-2.5"
                     >
-                      Bulan
+                      {formatMonthYear(month.month)}
                     </th>
-                    <th
-                      scope="col"
-                      className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide"
-                    >
-                      Masuk
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-4 py-2.5 text-right text-xs font-semibold uppercase tracking-wide"
-                    >
-                      Keluar
-                    </th>
+                    <td className="px-3 py-2 text-right text-income sm:px-4 sm:py-2.5">
+                      {formatRupiah(month.totalIn)}
+                    </td>
+                    <td className="px-3 py-2 text-right text-expense sm:px-4 sm:py-2.5">
+                      {formatRupiah(month.totalOut)}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-200">
-                  {group.monthly.map((month) => (
-                    <tr key={month.month}>
-                      <th
-                        scope="row"
-                        className="px-4 py-2.5 text-left font-medium text-neutral-700"
-                      >
-                        {formatMonthYear(month.month)}
-                      </th>
-                      <td className="px-4 py-2.5 text-right text-income tabular-nums">
-                        {formatRupiah(month.totalIn)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right text-expense tabular-nums">
-                        {formatRupiah(month.totalOut)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </details>
     </article>
-  );
-}
-
-type SectionLink = { href: string; label: string };
-
-function SectionNav({ links }: { links: SectionLink[] }) {
-  return (
-    <nav
-      aria-label="Navigasi bagian halaman"
-      className="sticky top-16 z-20 -mx-4 mt-4 border-y border-neutral-200 bg-neutral-50/90 px-4 backdrop-blur sm:mx-0 sm:rounded-md sm:border sm:px-2"
-    >
-      <ul className="flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {links.map((link) => (
-          <li key={link.href} className="shrink-0">
-            <a
-              href={link.href}
-              className="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-semibold text-neutral-600 transition-colors hover:bg-white hover:text-brand-700"
-            >
-              {link.label}
-            </a>
-          </li>
-        ))}
-      </ul>
-    </nav>
   );
 }
 
@@ -604,75 +514,11 @@ export function PublicPortal({
 
   return (
     <PublicShell organization={organization} footer={footerParts.join(" · ")}>
-      <section
-        aria-labelledby="judul-rt"
-        className="relative overflow-hidden rounded-lg bg-linear-to-br from-brand-800 via-brand-700 to-brand-900 p-6 text-white shadow-sm sm:p-10"
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-brand-500/30 blur-2xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-28 -left-12 h-64 w-64 rounded-full bg-brand-400/20 blur-2xl"
-        />
-
-        <div className="relative">
-          <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-brand-200">
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-brand-300"
-            />
-            Portal Warga
-          </p>
-
-          <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
-            <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-brand-100 text-2xl font-bold text-brand-900 ring-4 ring-white/15 sm:h-20 sm:w-20">
-              {getInitials(organization.name)}
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-brand-100">
-                RT {organization.rt} / RW {organization.rw}
-              </p>
-              <h1
-                id="judul-rt"
-                className="mt-1 text-3xl font-bold tracking-tight wrap-anywhere sm:text-4xl"
-              >
-                {organization.name}
-              </h1>
-              {location ? (
-                <p className="mt-3 flex items-start gap-1.5 text-xs text-brand-200">
-                  <LocationIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{location}</span>
-                </p>
-              ) : null}
-            </div>
-          </div>
-
-          <dl className="mt-7 grid grid-cols-2 gap-2.5 sm:mt-8 sm:grid-cols-4 sm:gap-3">
-            <HeroStat
-              label="Saldo kas"
-              value={formatRupiah(summary.balance)}
-              icon={<WalletIcon />}
-            />
-            <HeroStat
-              label="Pemasukan"
-              value={formatRupiah(summary.income)}
-              icon={<TrendUpIcon />}
-            />
-            <HeroStat
-              label="Pengeluaran"
-              value={formatRupiah(summary.expense)}
-              icon={<TrendDownIcon />}
-            />
-            <HeroStat
-              label="Transaksi aktif"
-              value={String(summary.transactions)}
-              icon={<CalendarIcon />}
-            />
-          </dl>
-        </div>
-      </section>
+      <Masthead
+        organization={organization}
+        location={location}
+        summary={summary}
+      />
 
       <SectionNav links={sectionLinks} />
 
@@ -697,66 +543,33 @@ export function PublicPortal({
       <section
         id="kas"
         aria-labelledby="judul-transparansi-kas"
-        className="mt-8 scroll-mt-32 space-y-4"
+        className="mt-12 scroll-mt-32 sm:mt-16"
       >
         <SectionHeading
           id="judul-transparansi-kas"
-          icon={<WalletIcon className="h-5 w-5" />}
           kicker="Keuangan terbuka"
           title="Transparansi Kas"
           description="Ringkasan kas kelompok di RT ini. Data pribadi warga tidak ditampilkan."
         />
 
         {groups.length === 0 ? (
-          <p className="rounded-md border border-neutral-200 bg-white p-5 text-sm text-neutral-600">
+          <p className="mt-6 text-sm leading-6 text-neutral-600">
             Ringkasan kas belum tersedia.
           </p>
         ) : (
-          <>
-            <dl className="grid gap-2.5 sm:grid-cols-3 sm:gap-3">
-              <div className="rounded-lg border border-brand-200 bg-brand-50 px-4 py-3">
-                <dt className="flex items-center gap-1.5 text-xs font-semibold text-brand-800">
-                  <WalletIcon className="h-3.5 w-3.5" />
-                  Total saldo
-                </dt>
-                <dd className="mt-1 text-xl font-bold tabular-nums text-brand-900">
-                  {formatRupiah(summary.balance)}
-                </dd>
-              </div>
-              <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3">
-                <dt className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600">
-                  <TrendUpIcon className="h-3.5 w-3.5 text-income" />
-                  Total pemasukan
-                </dt>
-                <dd className="mt-1 text-xl font-bold tabular-nums text-income">
-                  {formatRupiah(summary.income)}
-                </dd>
-              </div>
-              <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3">
-                <dt className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600">
-                  <TrendDownIcon className="h-3.5 w-3.5 text-expense" />
-                  Total pengeluaran
-                </dt>
-                <dd className="mt-1 text-xl font-bold tabular-nums text-expense">
-                  {formatRupiah(summary.expense)}
-                </dd>
-              </div>
-            </dl>
-
-            <div
-              className={cn(
-                "grid items-start gap-4",
-                groups.length > 1 && "md:grid-cols-2",
-              )}
-            >
-              {groups.map((group, index) => (
-                <PublicCashCard
-                  key={`${group.groupName}-${index}`}
-                  group={group}
-                />
-              ))}
-            </div>
-          </>
+          <div
+            className={cn(
+              "mt-6 grid items-start gap-5",
+              groups.length > 1 && "md:grid-cols-2",
+            )}
+          >
+            {groups.map((group, index) => (
+              <PublicCashCard
+                key={`${group.groupName}-${index}`}
+                group={group}
+              />
+            ))}
+          </div>
         )}
       </section>
     </PublicShell>
