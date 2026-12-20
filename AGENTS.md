@@ -103,7 +103,7 @@ Pengecualian: alur auth pra-sesi (login, logout, registrasi, serta pemuatan sesi
 - Password di-hash (argon2 atau bcrypt). Sesi lewat cookie `httpOnly`, `secure`, `sameSite`. Jangan menyimpan password atau token di log.
 - Rahasia hanya di environment variable. Validasi dengan Zod di `lib/env.ts`. Jangan commit `.env*`.
 - NIK, nomor KK, dan kontak warga adalah data sensitif: hanya tampil utuh bila pengguna punya `lihatSensitif`, selain itu disamarkan. Jangan menulisnya ke log, URL, atau pesan error. Data seed hanya data fiktif.
-- Halaman publik otomatis menampilkan identitas RT dan ringkasan agregat kas per kelompok untuk organisasi tunggal, tanpa menampilkan data pribadi warga atau rincian transaksi. Bagian publik lainnya hanya ditampilkan bila diaktifkan di pengaturan organisasi.
+- Halaman publik otomatis menampilkan identitas RT dan ringkasan agregat kas per kelompok untuk organisasi tunggal, tanpa menampilkan data pribadi warga atau rincian transaksi. Bagan pengurus yang diterbitkan boleh menampilkan nama warga sebagai pemegang jabatan; data pribadi warga lainnya tetap tidak boleh ditampilkan. Bagian publik lainnya hanya ditampilkan bila diaktifkan di pengaturan organisasi.
 - Upload (foto, bukti bayar) divalidasi tipe dan ukurannya di server, disimpan di object storage, bukan di database.
 - Semua data dari pengguna yang masuk ke tampilan tidak boleh memakai `dangerouslySetInnerHTML` tanpa sanitasi.
 
