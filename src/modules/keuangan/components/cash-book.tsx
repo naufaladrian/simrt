@@ -9,7 +9,6 @@ import { PageHeader } from "@/components/layout/page-header";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
-import { LinkPendingHint } from "@/components/ui/link-pending-hint";
 import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import {
   NavigationFormStatus,
@@ -270,7 +269,6 @@ export function CashBook({
             }
           >
             {item.label}
-            <LinkPendingHint label={`Memuat ${item.label.toLowerCase()}…`} />
           </Link>
         ))}
       </nav>
