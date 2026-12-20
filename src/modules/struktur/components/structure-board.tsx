@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import {
   CalendarIcon,
@@ -47,7 +48,7 @@ const statusIcons: Record<PeriodStatus, typeof InfoIcon> = {
   ended: InboxIcon,
 };
 
-const CHART_CARD_WIDTH = 208;
+export const CHART_CARD_WIDTH = 208;
 const CHART_CARD_BASE_HEIGHT = 152;
 const CHART_CARD_ARCHIVED_EXTRA = 20;
 const CHART_CARD_SKIP_EXTRA = 16;
@@ -59,7 +60,7 @@ const CHART_TRACK_SPACING = 12;
 const CHART_PAD_X = 28;
 const CHART_PAD_Y = 20;
 
-type ChartPlacement = {
+export type ChartPlacement = {
   position: StructurePosition;
   layer: number;
   x: number;
@@ -67,7 +68,7 @@ type ChartPlacement = {
   height: number;
 };
 
-type ChartEdge = {
+export type ChartEdge = {
   from: ChartPlacement;
   to: ChartPlacement;
   skip: boolean;
@@ -114,11 +115,19 @@ const trackKindOrder: Record<TrackKind, number> = {
   skipEnd: 2,
 };
 
-type ChartLayout = {
+export type ChartLayout = {
   width: number;
   height: number;
   placements: ChartPlacement[];
   edges: ChartEdge[];
+};
+
+export type ChartLayoutOptions = {
+  getCardHeight?: (
+    position: StructurePosition,
+    layer: number,
+    skipsLayer: boolean,
+  ) => number;
 };
 
 function PeriodStatusBadge({ status }: { status: PeriodStatus }) {
@@ -289,10 +298,11 @@ function roundedPath(points: Array<[number, number]>) {
   return path;
 }
 
-function layoutChart(
+export function layoutChart(
   positions: StructurePosition[],
   layers: ReadonlyMap<string, number>,
   byId: ReadonlyMap<string, StructurePosition>,
+  options: ChartLayoutOptions = {},
 ): ChartLayout {
   if (positions.length === 0) {
     return { width: 0, height: 0, placements: [], edges: [] };
@@ -318,12 +328,11 @@ function layoutChart(
   const heightById = new Map<string, number>();
   for (const position of ordered) {
     const layer = layerById.get(position.id) ?? 1;
+    const skipsLayer = isSkippingLayer(position, layer, layers, byId);
     heightById.set(
       position.id,
-      getChartCardHeight(
-        position,
-        isSkippingLayer(position, layer, layers, byId),
-      ),
+      options.getCardHeight?.(position, layer, skipsLayer) ??
+        getChartCardHeight(position, skipsLayer),
     );
   }
 
@@ -1079,6 +1088,7 @@ export function StructureBoard({
   canAdd,
   canEdit,
   canArchive,
+  publicationAction,
 }: {
   periods: StructurePeriod[];
   selectedPeriod: StructurePeriod | null;
@@ -1088,6 +1098,7 @@ export function StructureBoard({
   canAdd: boolean;
   canEdit: boolean;
   canArchive: boolean;
+  publicationAction?: ReactNode;
 }) {
   const hierarchy = buildPositionHierarchy(positions);
   const effectiveLayers = computeEffectiveLayers(positions);
@@ -1191,11 +1202,15 @@ export function StructureBoard({
             ) : null}
           </div>
 
+          {publicationAction ? (
+            <div className="flex print:hidden">{publicationAction}</div>
+          ) : null}
+
           <section
             aria-labelledby="bagan-pengurus-heading"
             className="rounded-md border border-neutral-200 bg-neutral-100/70 p-4 sm:p-5"
           >
-            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
                   Bagan Pengurus

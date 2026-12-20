@@ -20,6 +20,11 @@ import {
   getPublicOrganizationProfile,
   type PublicOrganizationProfile as PublicOrganizationProfileData,
 } from "@/modules/pengaturan/queries";
+import { PublicStructureSection } from "@/modules/struktur/components/public-structure-section";
+import {
+  getPublicStructurePublications,
+  type PublicGroupStructure,
+} from "@/modules/struktur/queries";
 
 export const metadata: Metadata = {
   title: "Halaman Publik",
@@ -37,24 +42,29 @@ export default async function PublicHomePage() {
   let state: PublicPortalState;
   let readyAnnouncements: ReadyAnnouncements | null = null;
   let readyProfile: PublicOrganizationProfileData | null = null;
+  let readyStructure: PublicGroupStructure[] | null = null;
 
   try {
-    const [cashState, announcementState, profileState] = await Promise.all([
-      getPublicCashPortal(),
-      getPublicAnnouncements(),
-      getPublicOrganizationProfile(),
-    ]);
+    const [cashState, announcementState, profileState, structureState] =
+      await Promise.all([
+        getPublicCashPortal(),
+        getPublicAnnouncements(),
+        getPublicOrganizationProfile(),
+        getPublicStructurePublications(),
+      ]);
 
     if (
       cashState.status === "empty" ||
       announcementState.status === "empty" ||
-      profileState.status === "empty"
+      profileState.status === "empty" ||
+      structureState.status === "empty"
     ) {
       state = { status: "empty" };
     } else if (
       cashState.status === "ambiguous" ||
       announcementState.status === "ambiguous" ||
-      profileState.status === "ambiguous"
+      profileState.status === "ambiguous" ||
+      structureState.status === "ambiguous"
     ) {
       state = { status: "ambiguous" };
     } else {
@@ -64,6 +74,7 @@ export default async function PublicHomePage() {
         announcements: announcementState.announcements,
       };
       readyProfile = profileState.organization;
+      readyStructure = structureState.groups;
     }
   } catch (error) {
     console.error(
@@ -84,10 +95,16 @@ export default async function PublicHomePage() {
     />
   ) : null;
 
+  const structure: ReactNode =
+    readyStructure && readyStructure.length > 0 ? (
+      <PublicStructureSection groups={readyStructure} />
+    ) : null;
+
   return (
     <PublicPortal
       state={state}
       profile={profile}
+      structure={structure}
       announcements={announcements}
     />
   );

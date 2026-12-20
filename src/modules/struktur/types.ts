@@ -29,3 +29,10 @@ export type StructureResidentOption = {
   name: string;
   address: string | null;
 };
+
+export type StructurePublication = {
+  id: string;
+  periodId: string;
+  publishedAt: Date;
+  snapshot: import("./publication").PublicStructureSnapshot;
+};

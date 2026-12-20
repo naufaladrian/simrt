@@ -4,7 +4,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { eq } from "drizzle-orm";
 
 import { setDatabaseForTests, type DatabaseConnection } from "@/db";
-import { organizations } from "@/db/schema";
+import { groups, organizations, periods, positions, residents } from "@/db/schema";
+import { groupScoped, scoped } from "@/lib/scope";
+import { buildPublicStructureSnapshot } from "@/modules/struktur/publication";
+import { structurePublications } from "@/modules/struktur/schema";
 import { requireTestDatabase } from "@/test/db";
 import { createOrganizationFixture } from "@/test/organizations";
 import {
@@ -104,6 +107,94 @@ describeWithDatabase("halaman publik /", () => {
     expect(htmlAfterPublish).toContain("Tata tertib resmi RT.");
     expect(htmlAfterPublish).toContain("Wajib menjaga keamanan.");
     expect(htmlAfterPublish).not.toContain("Draf rahasia yang belum boleh tampil.");
+  });
+
+  it("hanya menampilkan struktur yang telah dipublikasikan", async () => {
+    const groupRows = await connection.db
+      .select({ id: groups.id, type: groups.type })
+      .from(groups)
+      .where(scoped(orgId).where(groups));
+    const bapakId = groupRows.find((group) => group.type === "bapak")!.id;
+    const ibuId = groupRows.find((group) => group.type === "ibu")!.id;
+    const bapakScope = groupScoped(orgId, bapakId);
+    const ibuScope = groupScoped(orgId, ibuId);
+    const [period] = await connection.db
+      .insert(periods)
+      .values(
+        bapakScope.values(periods, {
+          name: "Pengurus Bapak 2026",
+          startDate: "2026-01-01",
+          endDate: "2026-12-31",
+        }),
+      )
+      .returning();
+    const [resident] = await connection.db
+      .insert(residents)
+      .values(
+        bapakScope.values(residents, {
+          name: "Nama Pengurus Publik",
+          age: 38,
+          address: "Alamat Rahasia",
+        }),
+      )
+      .returning({ id: residents.id });
+    const [chair] = await connection.db
+      .insert(positions)
+      .values(
+        bapakScope.values(positions, {
+          periodId: period!.id,
+          name: "Ketua Publik",
+          residentId: resident!.id,
+          parentId: null,
+          layer: null,
+        }),
+      )
+      .returning({
+        id: positions.id,
+        name: positions.name,
+        parentId: positions.parentId,
+        layer: positions.layer,
+        createdAt: positions.createdAt,
+        archivedAt: positions.archivedAt,
+      });
+    const snapshot = buildPublicStructureSnapshot(period!, [
+      { ...chair!, residentName: "Nama Pengurus Publik" },
+    ]);
+    await connection.db.insert(structurePublications).values(
+      bapakScope.values(structurePublications, {
+        periodId: period!.id,
+        snapshot,
+      }),
+    );
+    const [ibuPeriod] = await connection.db
+      .insert(periods)
+      .values(
+        ibuScope.values(periods, {
+          name: "Pengurus Ibu Internal",
+          startDate: "2026-01-01",
+          endDate: "2026-12-31",
+        }),
+      )
+      .returning({ id: periods.id });
+    await connection.db.insert(positions).values(
+      ibuScope.values(positions, {
+        periodId: ibuPeriod!.id,
+        name: "Tidak Boleh Tampil",
+        parentId: null,
+        residentId: null,
+        layer: null,
+      }),
+    );
+
+    const html = renderToStaticMarkup(await PublicHomePage());
+    expect(html).toContain("Struktur Pengurus");
+    expect(html).toContain("Bapak-bapak");
+    expect(html).toContain("Pengurus Bapak 2026");
+    expect(html).toContain("Ketua Publik");
+    expect(html).toContain("Nama Pengurus Publik");
+    expect(html).not.toContain("Alamat Rahasia");
+    expect(html).not.toContain("Tidak Boleh Tampil");
+    expect(html).not.toContain('id="judul-struktur-ibu"');
   });
 
   it("tidak menampilkan data organisasi bila ada lebih dari satu organisasi", async () => {

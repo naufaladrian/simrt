@@ -5,17 +5,25 @@ import "server-only";
 import { eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import type { Database, DbTransaction } from "@/db";
-import { periods, positions, residents } from "@/db/schema";
+import {
+  periods,
+  positions,
+  residents,
+  structurePublications,
+} from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import type { ActionResult } from "@/lib/errors";
 import { groupScoped } from "@/lib/scope";
 import { DomainError, mapDomainError } from "./domain-error";
 import { findManualLayerIssues } from "./layers";
+import { buildPublicStructureSnapshot } from "./publication";
 import {
   archivePositionSchema,
   assignPositionHolderSchema,
   periodFormSchema,
   positionFormSchema,
+  publishStructureSchema,
+  unpublishStructureSchema,
   updatePeriodSchema,
   updatePositionSchema,
 } from "./validators";
@@ -32,6 +40,17 @@ async function revalidateAfterWrite<T>(
 ): Promise<ActionResult<T>> {
   if (result.ok) {
     revalidatePath("/struktur");
+  }
+
+  return result;
+}
+
+async function revalidateAfterPublication<T>(
+  result: ActionResult<T>,
+): Promise<ActionResult<T>> {
+  if (result.ok) {
+    revalidatePath("/struktur");
+    revalidatePath("/");
   }
 
   return result;
@@ -620,6 +639,151 @@ const archivePositionAction = secureAction({
     return row;
   },
 });
+
+const publishStructureAction = secureAction({
+  kind: "write",
+  module: "struktur",
+  action: "publikasi",
+  schema: publishStructureSchema,
+  mapError: mapDomainError,
+  audit: {
+    action: "struktur.publikasi.terbit",
+    entityType: "struktur_publikasi",
+    entityId: (row: {
+      id: string;
+      periodId: string;
+      publishedAt: Date;
+    }) => row.id,
+    metadata: (row: { periodId: string; publishedAt: Date }) => ({
+      periodId: row.periodId,
+      publishedAt: row.publishedAt.toISOString(),
+    }),
+  },
+  async handler({ db, orgId, groupId, input }) {
+    const scope = groupScoped(orgId, groupId);
+    await lockPeriod(db, orgId, groupId, input.periodId);
+
+    const [period] = await db
+      .select({
+        id: periods.id,
+        name: periods.name,
+        startDate: periods.startDate,
+        endDate: periods.endDate,
+      })
+      .from(periods)
+      .where(scope.where(periods, eq(periods.id, input.periodId)))
+      .limit(1);
+
+    if (!period) {
+      throw new DomainError("NOT_FOUND", PERIOD_NOT_FOUND);
+    }
+
+    const positionRows = await db
+      .select({
+        id: positions.id,
+        name: positions.name,
+        parentId: positions.parentId,
+        layer: positions.layer,
+        residentName: residents.name,
+        createdAt: positions.createdAt,
+        archivedAt: positions.archivedAt,
+      })
+      .from(positions)
+      .leftJoin(residents, eq(residents.id, positions.residentId))
+      .where(
+        scope.where(
+          positions,
+          eq(positions.periodId, period.id),
+          isNull(positions.archivedAt),
+        ),
+      );
+
+    const snapshot = buildPublicStructureSnapshot(period, positionRows);
+    const publishedAt = new Date();
+
+    const [row] = await db
+      .insert(structurePublications)
+      .values(
+        scope.values(structurePublications, {
+          periodId: period.id,
+          publishedAt,
+          snapshot,
+        }),
+      )
+      .onConflictDoUpdate({
+        target: [
+          structurePublications.orgId,
+          structurePublications.groupId,
+        ],
+        set: {
+          periodId: period.id,
+          publishedAt,
+          snapshot,
+        },
+      })
+      .returning({
+        id: structurePublications.id,
+        periodId: structurePublications.periodId,
+        publishedAt: structurePublications.publishedAt,
+      });
+
+    return row;
+  },
+});
+
+const unpublishStructureAction = secureAction({
+  kind: "write",
+  module: "struktur",
+  action: "publikasi",
+  schema: unpublishStructureSchema,
+  mapError: mapDomainError,
+  audit: {
+    action: "struktur.publikasi.tarik",
+    entityType: "struktur_publikasi",
+    entityId: (row: { id: string; periodId: string }) => row.id,
+    metadata: (row: { periodId: string }) => ({
+      periodId: row.periodId,
+    }),
+  },
+  async handler({ db, orgId, groupId }) {
+    const scope = groupScoped(orgId, groupId);
+    const [existing] = await db
+      .select({
+        id: structurePublications.id,
+        periodId: structurePublications.periodId,
+      })
+      .from(structurePublications)
+      .where(scope.where(structurePublications))
+      .limit(1)
+      .for("update");
+
+    if (!existing) {
+      throw new DomainError(
+        "NOT_PUBLISHED",
+        "Struktur pengurus belum dipublikasikan.",
+      );
+    }
+
+    await db
+      .delete(structurePublications)
+      .where(
+        scope.where(
+          structurePublications,
+          eq(structurePublications.id, existing.id),
+        ),
+      );
+
+    return existing;
+  },
+});
+
+export async function publishStructure(input: unknown) {
+  return revalidateAfterPublication(await publishStructureAction(input));
+}
+
+export async function unpublishStructure(input: unknown) {
+  return revalidateAfterPublication(await unpublishStructureAction(input));
+}
 
 export async function createPeriod(input: unknown) {
   return revalidateAfterWrite(await createPeriodAction(input));

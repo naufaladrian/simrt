@@ -113,3 +113,9 @@ export const archivePositionSchema = z.object({
 export const structureOverviewSchema = z.object({
   periodId: optionalUuid("Periode tidak ditemukan."),
 });
+
+export const publishStructureSchema = z.object({
+  periodId: z.uuid({ error: "Periode tidak ditemukan." }),
+});
+
+export const unpublishStructureSchema = z.object({});

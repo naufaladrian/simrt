@@ -9,6 +9,9 @@ import { requireSession } from "@/lib/session";
 import { getSessionGroupIdentity } from "@/modules/auth/queries";
 import { StructureBoard } from "@/modules/struktur/components/structure-board";
 import { StructureDialog } from "@/modules/struktur/components/structure-dialog";
+import { PublicationActions } from "@/modules/struktur/components/publication-actions";
+import { PublicStructureSnapshotView } from "@/modules/struktur/components/public-structure-chart";
+import { buildPublicStructureSnapshot } from "@/modules/struktur/publication";
 import { getStructureOverview } from "@/modules/struktur/queries";
 import {
   structureHref,
@@ -57,6 +60,7 @@ export default async function StrukturPage({
   const canAdd = can(permissions, "struktur", "tambah");
   const canEdit = can(permissions, "struktur", "ubah");
   const canArchive = can(permissions, "struktur", "arsip");
+  const canPublish = can(permissions, "struktur", "publikasi");
 
   const periodParam =
     typeof params.periode === "string" && UUID_PATTERN.test(params.periode)
@@ -117,7 +121,9 @@ export default async function StrukturPage({
     (needsPosition && dialogPosition !== null);
 
   const closeHref = structureHref(data.selectedPeriod?.id);
-
+  const previewSnapshot = data.selectedPeriod
+    ? buildPublicStructureSnapshot(data.selectedPeriod, data.positions)
+    : null;
   return (
     <>
       <StructureBoard
@@ -129,6 +135,26 @@ export default async function StrukturPage({
         canAdd={canAdd}
         canEdit={canEdit}
         canArchive={canArchive}
+        publicationAction={
+          data.selectedPeriod && previewSnapshot && canPublish ? (
+            <PublicationActions
+              selectedPeriod={{
+                id: data.selectedPeriod.id,
+                name: data.selectedPeriod.name,
+              }}
+              publication={
+                data.publication
+                  ? {
+                      periodId: data.publication.periodId,
+                      periodName: data.publication.snapshot.period.name,
+                    }
+                  : null
+              }
+              canPublish={canPublish}
+              preview={<PublicStructureSnapshotView snapshot={previewSnapshot} />}
+            />
+          ) : undefined
+        }
       />
       {mode && dialogAllowed ? (
         <StructureDialog

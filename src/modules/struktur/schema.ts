@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -12,6 +13,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { groups, organizations, residents } from "../../db/schema";
+import type { PublicStructureSnapshot } from "./publication";
 
 export const periods = pgTable(
   "periods",
@@ -129,6 +131,43 @@ export const positions = pgTable(
     check(
       "positions_archive_check",
       sql`((${table.archivedAt} is null and ${table.archiveReason} is null) or (${table.archivedAt} is not null and ${table.archiveReason} is not null and length(btrim(${table.archiveReason})) > 0))`,
+    ),
+  ],
+);
+
+export const structurePublications = pgTable(
+  "structure_publications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    groupId: uuid("group_id").notNull(),
+    periodId: uuid("period_id").notNull(),
+    publishedAt: timestamp("published_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    snapshot: jsonb("snapshot").$type<PublicStructureSnapshot>().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "structure_publications_org_id_group_id_fk",
+      columns: [table.orgId, table.groupId],
+      foreignColumns: [groups.orgId, groups.id],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "structure_publications_period_fk",
+      columns: [table.orgId, table.groupId, table.periodId],
+      foreignColumns: [periods.orgId, periods.groupId, periods.id],
+    }).onDelete("restrict"),
+    unique("structure_publications_org_id_group_id_unique").on(
+      table.orgId,
+      table.groupId,
+    ),
+    index("structure_publications_org_id_idx").on(table.orgId),
+    check(
+      "structure_publications_snapshot_object_check",
+      sql`jsonb_typeof(${table.snapshot}) = 'object'`,
     ),
   ],
 );
