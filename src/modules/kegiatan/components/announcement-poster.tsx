@@ -59,7 +59,7 @@ export function AnnouncementPoster({
   return (
     <article
       className={cn(
-        "overflow-hidden rounded-lg border border-brand-200 bg-white p-5 shadow-sm sm:p-6",
+        "overflow-hidden rounded-lg border border-brand-200 border-t-4 border-t-brand-600 bg-white p-5 shadow-sm transition-shadow hover:shadow-md sm:p-6",
         className,
       )}
     >

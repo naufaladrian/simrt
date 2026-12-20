@@ -1,3 +1,4 @@
+import { HierarchyIcon } from "@/components/layout/icons";
 import { formatDateShort } from "@/lib/format";
 import type { PublicGroupStructure } from "../queries";
 import { PublicStructureSnapshotView } from "./public-structure-chart";
@@ -18,16 +19,27 @@ export function PublicStructureSection({
       aria-labelledby="judul-struktur-pengurus"
       className="mt-8 space-y-4"
     >
-      <div>
-        <h2
-          id="judul-struktur-pengurus"
-          className="text-2xl font-bold text-neutral-900"
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-brand-100 text-brand-700"
         >
-          Struktur Pengurus
-        </h2>
-        <p className="mt-1 text-sm leading-6 text-neutral-600">
-          Susunan pengurus yang telah dipublikasikan pengurus RT.
-        </p>
+          <HierarchyIcon className="h-5 w-5" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-700">
+            Organisasi RT
+          </p>
+          <h2
+            id="judul-struktur-pengurus"
+            className="mt-0.5 text-2xl font-bold tracking-tight text-neutral-900"
+          >
+            Struktur Pengurus
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-neutral-600">
+            Susunan pengurus yang telah dipublikasikan pengurus RT.
+          </p>
+        </div>
       </div>
 
       <div className="space-y-4">
@@ -35,9 +47,9 @@ export function PublicStructureSection({
           <article
             key={group.groupType}
             aria-labelledby={`judul-struktur-${group.groupType}`}
-            className="overflow-hidden rounded-lg border border-neutral-200 bg-white"
+            className="overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm"
           >
-            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-neutral-200 bg-brand-50 px-5 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-brand-100 bg-linear-to-r from-brand-50 to-white px-5 py-4">
               <div>
                 <h3
                   id={`judul-struktur-${group.groupType}`}
@@ -49,7 +61,7 @@ export function PublicStructureSection({
                   {group.period.name}
                 </p>
               </div>
-              <p className="text-xs font-semibold text-brand-800">
+              <p className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-brand-800 ring-1 ring-brand-200">
                 {formatDateShort(group.period.startDate)} –{" "}
                 {formatDateShort(group.period.endDate)}
               </p>
