@@ -10,6 +10,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LinkPendingHint } from "@/components/ui/link-pending-hint";
+import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import {
   NavigationFormStatus,
   NavigationSubmitButton,
@@ -275,13 +276,7 @@ export function CashBook({
       </nav>
 
       {isContentLoading ? (
-        <p
-          role="status"
-          aria-live="polite"
-          className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm font-medium text-brand-800"
-        >
-          {contentStatus}
-        </p>
+        <LoadingOverlay label={contentStatus} />
       ) : null}
 
       {listType && (

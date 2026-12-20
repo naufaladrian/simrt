@@ -3,6 +3,7 @@
 import { useFormStatus } from "react-dom";
 
 import { Button, type ButtonVariant } from "./button";
+import { LoadingOverlay } from "./loading-overlay";
 
 export function NavigationSubmitButton({
   children,
@@ -26,6 +27,7 @@ export function NavigationSubmitButton({
       aria-busy={pending}
     >
       {pending ? pendingLabel : children}
+      {pending ? <LoadingOverlay label={pendingLabel} /> : null}
       <span role="status" className="sr-only">
         {pending ? pendingLabel : ""}
       </span>
@@ -36,9 +38,5 @@ export function NavigationSubmitButton({
 export function NavigationFormStatus({ label = "Memuat data…" }: { label?: string }) {
   const { pending } = useFormStatus();
 
-  return pending ? (
-    <p role="status" aria-live="polite" className="mt-3 text-sm font-medium text-brand-700">
-      {label}
-    </p>
-  ) : null;
+  return pending ? <LoadingOverlay label={label} /> : null;
 }

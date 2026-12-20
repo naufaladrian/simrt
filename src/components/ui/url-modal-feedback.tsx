@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { Modal } from "./modal";
+import { LoadingSpinner } from "./loading-overlay";
 
 type PendingModal = { title: string; closeHref: string } | null;
 
@@ -44,11 +45,8 @@ export function UrlModalFeedbackProvider({ children }: { children: ReactNode }) 
             router.replace(pendingModal.closeHref, { scroll: false });
           }}
         >
-          <div aria-busy="true" aria-live="polite" className="space-y-3">
-            <p className="text-sm text-neutral-600">Memuat data…</p>
-            <div aria-hidden="true" className="h-16 rounded-md bg-neutral-100 motion-safe:animate-pulse" />
-            <div aria-hidden="true" className="h-11 rounded-md bg-neutral-100 motion-safe:animate-pulse" />
-            <div aria-hidden="true" className="h-11 rounded-md bg-neutral-100 motion-safe:animate-pulse" />
+          <div aria-busy="true" className="grid min-h-40 place-items-center">
+            <LoadingSpinner label="Memuat data…" />
           </div>
         </Modal>
       ) : null}

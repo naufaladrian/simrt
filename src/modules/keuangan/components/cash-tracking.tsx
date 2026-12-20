@@ -5,6 +5,7 @@ import { useId, useState, useTransition } from "react";
 
 import { WalletIcon } from "@/components/layout/icons";
 import { cn } from "@/components/ui/cn";
+import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import { formatMonthYear, formatRupiah } from "@/lib/format";
 import type { CashCategory } from "../queries";
@@ -269,9 +270,7 @@ export function CashTracking({
             </p>
           </div>
           {pending ? (
-            <p role="status" aria-live="polite" className="text-sm font-medium text-brand-700">
-              Memuat pelacakan iuran…
-            </p>
+            <LoadingOverlay label="Memuat pelacakan iuran…" />
           ) : null}
         </div>
       </div>

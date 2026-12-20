@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useId, useTransition } from "react";
 
+import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import type { StructurePeriod } from "../types";
 
 export function PeriodSelect({
@@ -52,9 +53,7 @@ export function PeriodSelect({
           ))
         )}
       </select>
-      <span role="status" aria-live="polite" className="text-sm font-medium text-brand-700">
-        {pending ? "Memuat periode…" : ""}
-      </span>
+      {pending ? <LoadingOverlay label="Memuat periode…" /> : null}
     </div>
   );
 }
