@@ -12,10 +12,8 @@ import {
   getSessionOrganizationIdentity,
 } from "@/modules/auth/queries";
 import { ActivityDialog } from "@/modules/kegiatan/components/activity-dialog";
-import {
-  ActivityList,
-  activityListHref,
-} from "@/modules/kegiatan/components/activity-list";
+import { ActivityList } from "@/modules/kegiatan/components/activity-list";
+import { activityListHref } from "@/modules/kegiatan/components/activity-list-links";
 import { groupOriginLabels } from "@/modules/kegiatan/labels";
 import { getActivity, listActivities } from "@/modules/kegiatan/queries";
 import {

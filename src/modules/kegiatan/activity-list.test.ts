@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ActivityList, activityListHref } from "./components/activity-list";
+import { ActivityList } from "./components/activity-list";
+import { activityListHref } from "./components/activity-list-links";
 import type { Activity } from "./queries";
 
 const draft: Activity = {

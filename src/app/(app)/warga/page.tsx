@@ -9,7 +9,8 @@ import { can, getSessionPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { getSessionGroupName } from "@/modules/auth/queries";
 import { ResidentDialog } from "@/modules/warga/components/resident-dialog";
-import { ResidentList, residentListHref } from "@/modules/warga/components/resident-list";
+import { ResidentList } from "@/modules/warga/components/resident-list";
+import { residentListHref } from "@/modules/warga/components/resident-list-links";
 import { getResident, listResidents } from "@/modules/warga/queries";
 
 export const metadata: Metadata = { title: "Warga" };

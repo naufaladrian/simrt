@@ -31,27 +31,10 @@ import {
   activityStatusFilters,
   type ActivityStatusFilter,
 } from "../validators";
-
-type DialogMode =
-  | "add"
-  | "detail"
-  | "edit"
-  | "unpublish"
-  | "archive"
-  | "preview";
-
-export function activityListHref(
-  status: ActivityStatusFilter,
-  search: string,
-  dialog?: { mode: DialogMode; id?: string },
-) {
-  const query = new URLSearchParams();
-  if (status !== "all") query.set("status", status);
-  if (search) query.set("cari", search);
-  if (dialog) query.set("aksi", dialog.mode);
-  if (dialog?.id) query.set("id", dialog.id);
-  return query.size ? `/kegiatan?${query}` : "/kegiatan";
-}
+import {
+  activityListHref,
+  type ActivityDialogMode as DialogMode,
+} from "./activity-list-links";
 
 const statusStyles: Record<ActivityStatus, string> = {
   draft: "bg-warning-bg text-warning",

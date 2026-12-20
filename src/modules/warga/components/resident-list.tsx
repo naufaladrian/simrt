@@ -16,23 +16,9 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { UsersIcon } from "@/components/layout/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import type { Resident } from "../queries";
-
-type Status = "active" | "archived";
+import { residentListHref, type ResidentStatus as Status } from "./resident-list-links";
 
 const statusLabels = { active: "Aktif", archived: "Arsip" };
-
-export function residentListHref(
-  status: Status,
-  search: string,
-  dialog?: { mode: "add" | "detail" | "edit" | "restore"; id?: string },
-) {
-  const query = new URLSearchParams();
-  if (status === "archived") query.set("status", "arsip");
-  if (search) query.set("cari", search);
-  if (dialog) query.set("aksi", dialog.mode);
-  if (dialog?.id) query.set("id", dialog.id);
-  return query.size ? `/warga?${query}` : "/warga";
-}
 
 function Initials({ name }: { name: string }) {
   const initials = name.split(/\s+/).slice(0, 2)
