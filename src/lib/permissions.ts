@@ -38,7 +38,7 @@ export type StandardPermissionAction = (typeof standardPermissionActions)[number
 export function supportedActionsForModule(
   module: PermissionModule,
 ): readonly PermissionAction[] {
-  if (module === "warga") return permissionActions;
+  if (module === "warga") return [...standardPermissionActions, sensitiveResidentAction];
   if (module === "pengaturan") {
     return [...standardPermissionActions, manageCredentialsAction];
   }
@@ -46,7 +46,7 @@ export function supportedActionsForModule(
 }
 
 export type Permission =
-  | { module: "warga"; action: PermissionAction }
+  | { module: "warga"; action: StandardPermissionAction | typeof sensitiveResidentAction }
   | {
       module: "pengaturan";
       action: StandardPermissionAction | typeof manageCredentialsAction;

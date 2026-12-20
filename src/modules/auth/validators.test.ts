@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { normalizeUsername, usernameSchema } from "./validators";
+import { normalizeUsername, rolePermissionSchema, usernameSchema } from "./validators";
+
+describe("rolePermissionSchema", () => {
+  it("hanya menerima izin kredensial untuk pengaturan", () => {
+    expect(rolePermissionSchema.safeParse({ module: "pengaturan", action: "kelolaKredensial" }).success).toBe(true);
+    expect(rolePermissionSchema.safeParse({ module: "warga", action: "kelolaKredensial" }).success).toBe(false);
+    expect(rolePermissionSchema.safeParse({ module: "keuangan", action: "kelolaKredensial" }).success).toBe(false);
+    expect(rolePermissionSchema.safeParse({ module: "warga", action: "lihatSensitif" }).success).toBe(true);
+    expect(rolePermissionSchema.safeParse({ module: "pengaturan", action: "lihatSensitif" }).success).toBe(false);
+  });
+});
 
 describe("usernameSchema", () => {
   it("menormalkan spasi dan huruf besar", () => {

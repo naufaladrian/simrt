@@ -1,6 +1,6 @@
 import {
-  permissionActions,
   permissionModules,
+  sensitiveResidentAction,
   standardPermissionActions,
   type Permission,
 } from "../../lib/permissions";
@@ -14,6 +14,11 @@ type DefaultRole = {
 const nonExportActions = standardPermissionActions.filter(
   (action) => action !== "ekspor",
 );
+const residentActions = [...standardPermissionActions, sensitiveResidentAction] as const;
+const residentNonPublishActions = [
+  ...standardPermissionActions.filter((action) => action !== "publikasi"),
+  sensitiveResidentAction,
+] as const;
 
 export function getDefaultRoles(): DefaultRole[] {
   return [
@@ -22,7 +27,7 @@ export function getDefaultRoles(): DefaultRole[] {
       isDefaultAdmin: true,
       permissions: permissionModules.flatMap((module): Permission[] => {
         if (module === "warga") {
-          return permissionActions.map((action) => ({ module, action }));
+          return residentActions.map((action) => ({ module, action }));
         }
         if (module === "pengaturan") {
           return [...standardPermissionActions, "kelolaKredensial" as const].map(
@@ -36,9 +41,7 @@ export function getDefaultRoles(): DefaultRole[] {
       name: "Sekretaris",
       isDefaultAdmin: false,
       permissions: [
-        ...permissionActions
-          .filter((action) => action !== "publikasi")
-          .map((action) => ({ module: "warga" as const, action })),
+        ...residentNonPublishActions.map((action) => ({ module: "warga" as const, action })),
         { module: "keuangan", action: "lihat" },
         ...nonExportActions.map((action) => ({ module: "kegiatan" as const, action })),
         ...nonExportActions.map((action) => ({ module: "dokumentasi" as const, action })),

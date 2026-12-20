@@ -14,7 +14,7 @@ const expectedRoles = [
       kegiatan: allActions,
       dokumentasi: allActions,
       struktur: allActions,
-      pengaturan: allActions,
+      pengaturan: [...allActions, "kelolaKredensial"],
     },
   },
   {

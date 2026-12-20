@@ -16,6 +16,7 @@ import {
   permissionActions,
   permissionModules,
   standardPermissionActions,
+  supportedActionsForModule,
   type Permissions,
 } from "./permissions";
 
@@ -44,6 +45,14 @@ function permissionsForRole(name: string): Permissions {
 }
 
 describe("can", () => {
+  it("membatasi izin khusus pada modul yang sesuai", () => {
+    expect(supportedActionsForModule("warga")).toContain("lihatSensitif");
+    expect(supportedActionsForModule("warga")).not.toContain("kelolaKredensial");
+    expect(supportedActionsForModule("pengaturan")).toContain("kelolaKredensial");
+    expect(supportedActionsForModule("pengaturan")).not.toContain("lihatSensitif");
+    expect(supportedActionsForModule("keuangan")).not.toContain("kelolaKredensial");
+  });
+
   it("Super Admin lolos semua kombinasi modul dan aksi", () => {
     const permissions = permissionsForRole("Super Admin");
 
