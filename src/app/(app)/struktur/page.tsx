@@ -127,7 +127,7 @@ export default async function StrukturPage({
     : null;
   return (
     <>
-      {mode ? <UrlModalReady /> : null}
+      {typeof params.aksi === "string" ? <UrlModalReady /> : null}
       <StructureBoard
         periods={data.periods}
         selectedPeriod={data.selectedPeriod}

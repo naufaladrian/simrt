@@ -111,7 +111,7 @@ export default async function KegiatanPage({
 
   return (
     <>
-      {mode ? <UrlModalReady /> : null}
+      {typeof params.aksi === "string" ? <UrlModalReady /> : null}
       <ActivityList
         {...list.data}
         {...{

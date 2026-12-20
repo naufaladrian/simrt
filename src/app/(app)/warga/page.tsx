@@ -58,7 +58,7 @@ export default async function WargaPage({ searchParams }: PageProps<"/warga">) {
 
   return (
     <>
-      {mode ? <UrlModalReady /> : null}
+      {typeof params.aksi === "string" ? <UrlModalReady /> : null}
       <ResidentList {...list.data} {...{ status, search, groupName, canAdd, canEdit, canArchive }} />
       {mode && (mode === "add" || detail?.ok && detail.data) && (
         <ResidentDialog

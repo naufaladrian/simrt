@@ -27,7 +27,6 @@ export function NavigationSubmitButton({
       aria-busy={pending}
     >
       {pending ? pendingLabel : children}
-      {pending ? <LoadingOverlay label={pendingLabel} /> : null}
       <span role="status" className="sr-only">
         {pending ? pendingLabel : ""}
       </span>

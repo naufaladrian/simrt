@@ -323,7 +323,7 @@ export default async function KeuanganPage({
 
   return (
     <>
-      {aksi ? <UrlModalReady /> : null}
+      {typeof params.aksi === "string" ? <UrlModalReady /> : null}
       <CashBook
         tab={tab}
         orgName={orgName}

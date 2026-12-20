@@ -21,6 +21,25 @@ export type ModalProps = {
   className?: string;
 };
 
+let openModalCount = 0;
+let originalBodyOverflow: string | null = null;
+
+function lockBodyScroll() {
+  if (openModalCount === 0) {
+    originalBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  openModalCount += 1;
+}
+
+function unlockBodyScroll() {
+  openModalCount = Math.max(0, openModalCount - 1);
+  if (openModalCount === 0 && originalBodyOverflow !== null) {
+    document.body.style.overflow = originalBodyOverflow;
+    originalBodyOverflow = null;
+  }
+}
+
 export function Modal({
   open,
   onClose,
@@ -48,12 +67,9 @@ export function Modal({
   useEffect(() => {
     if (!open) return;
 
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    lockBodyScroll();
 
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
+    return unlockBodyScroll;
   }, [open]);
 
   function handleClose() {
