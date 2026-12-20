@@ -1,3 +1,5 @@
+"use client";
+
 import Form from "next/form";
 import Link from "next/link";
 
@@ -11,6 +13,12 @@ import { PageHeader } from "@/components/layout/page-header";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LinkPendingHint } from "@/components/ui/link-pending-hint";
+import {
+  NavigationFormStatus,
+  NavigationSubmitButton,
+} from "@/components/ui/navigation-submit-button";
+import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import {
   activityStatusFilterLabels,
   activityStatusLabels,
@@ -107,15 +115,21 @@ export function ActivityList({
     label: string,
   ) {
     return (
-      <Link
+      <PendingModalLink
         href={activityListHref(status, search, { mode, id: activity.id })}
+        loadingTitle={
+          mode === "detail" ? "Detail Kegiatan" :
+          mode === "edit" ? "Ubah Kegiatan" :
+          mode === "preview" ? "Pratinjau Pengumuman" : "Kegiatan"
+        }
+        closeHref={activityListHref(status, search)}
         className={cn(buttonClasses("secondary", "px-3"), "print:hidden")}
         aria-label={`${label} ${activity.title}`}
         prefetch={false}
         scroll={false}
       >
         {label}
-      </Link>
+      </PendingModalLink>
     );
   }
 
@@ -126,8 +140,10 @@ export function ActivityList({
         description={groupName}
         actions={
           canAdd && (
-            <Link
+            <PendingModalLink
               href={addHref}
+              loadingTitle="Buat Kegiatan"
+              closeHref={activityListHref(status, search)}
               className={buttonClasses(
                 "primary",
                 "w-full sm:w-auto print:hidden",
@@ -135,7 +151,7 @@ export function ActivityList({
               scroll={false}
             >
               Tambah Kegiatan
-            </Link>
+            </PendingModalLink>
           )
         }
       />
@@ -143,7 +159,7 @@ export function ActivityList({
       <div className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-white p-3 sm:flex-row sm:items-center print:hidden">
         <Form
           action="/kegiatan"
-          className="flex min-w-0 flex-1 gap-2"
+          className="flex min-w-0 flex-1 flex-wrap gap-2"
           scroll={false}
         >
           {status !== "all" && (
@@ -161,9 +177,8 @@ export function ActivityList({
             placeholder="Cari judul kegiatan"
             className="min-h-11 w-full min-w-0 rounded-md border border-neutral-300 px-3 text-sm"
           />
-          <button className={buttonClasses("secondary")} type="submit">
-            Cari
-          </button>
+          <NavigationSubmitButton pendingLabel="Mencari…">Cari</NavigationSubmitButton>
+          <NavigationFormStatus label="Memuat daftar kegiatan…" />
         </Form>
 
         <nav
@@ -184,6 +199,7 @@ export function ActivityList({
               scroll={false}
             >
               {activityStatusFilterLabels[tab]} ({counts[tab]})
+              <LinkPendingHint label="Memuat daftar kegiatan…" />
             </Link>
           ))}
         </nav>
@@ -203,13 +219,15 @@ export function ActivityList({
           action={
             canAdd &&
             !search && (
-              <Link
+              <PendingModalLink
                 href={addHref}
+                loadingTitle="Buat Kegiatan"
+                closeHref={activityListHref(status, search)}
                 className={buttonClasses("secondary", "print:hidden")}
                 scroll={false}
               >
                 Tambah Kegiatan Pertama
-              </Link>
+              </PendingModalLink>
             )
           }
         />

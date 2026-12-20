@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { UrlModalReady } from "@/components/ui/url-modal-feedback";
 import { can, getSessionPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { getSessionGroupName } from "@/modules/auth/queries";
@@ -56,6 +57,7 @@ export default async function WargaPage({ searchParams }: PageProps<"/warga">) {
 
   return (
     <>
+      {mode ? <UrlModalReady /> : null}
       <ResidentList {...list.data} {...{ status, search, groupName, canAdd, canEdit, canArchive }} />
       {mode && (mode === "add" || detail?.ok && detail.data) && (
         <ResidentDialog

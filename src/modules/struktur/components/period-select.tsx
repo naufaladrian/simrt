@@ -28,7 +28,7 @@ export function PeriodSelect({
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+    <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3" aria-busy={pending}>
       <label
         htmlFor={selectId}
         className="shrink-0 text-sm font-semibold text-neutral-900"
@@ -52,6 +52,9 @@ export function PeriodSelect({
           ))
         )}
       </select>
+      <span role="status" aria-live="polite" className="text-sm font-medium text-brand-700">
+        {pending ? "Memuat periode…" : ""}
+      </span>
     </div>
   );
 }

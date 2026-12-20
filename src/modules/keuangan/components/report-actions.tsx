@@ -86,7 +86,7 @@ export function ReportActions({
             disabled={pending}
           >
             <DownloadIcon className="size-4" />
-            {pendingFormat === "csv" ? "Menyiapkan..." : "Unduh CSV"}
+            {pendingFormat === "csv" ? "Menyiapkan CSV…" : "Unduh CSV"}
           </Button>
           <Button
             variant="secondary"
@@ -94,7 +94,7 @@ export function ReportActions({
             disabled={pending}
           >
             <DownloadIcon className="size-4" />
-            {pendingFormat === "xlsx" ? "Menyiapkan..." : "Unduh XLSX"}
+            {pendingFormat === "xlsx" ? "Menyiapkan XLSX…" : "Unduh XLSX"}
           </Button>
         </>
       )}

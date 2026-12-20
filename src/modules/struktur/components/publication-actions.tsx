@@ -126,7 +126,7 @@ export function PublicationActions({
           disabled={pending}
         >
           {pending
-            ? "Memproses..."
+            ? "Mempublikasikan…"
             : hasPublication
               ? "Publikasikan ulang"
               : "Publikasikan"}
@@ -172,7 +172,7 @@ export function PublicationActions({
               Batal
             </Button>
             <Button type="button" onClick={runPublish} disabled={pending}>
-              {pending ? "Memproses..." : "Publikasikan"}
+              {pending ? "Mempublikasikan…" : "Publikasikan"}
             </Button>
           </div>
         }
@@ -205,7 +205,7 @@ export function PublicationActions({
               onClick={handleUnpublish}
               disabled={pending}
             >
-              {pending ? "Memproses..." : "Tarik publikasi"}
+              {pending ? "Menarik publikasi…" : "Tarik publikasi"}
             </Button>
           </div>
         }

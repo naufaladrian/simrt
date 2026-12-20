@@ -4,6 +4,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { Sidebar } from "@/components/layout/sidebar";
 import { ToastProvider } from "@/components/ui/toast";
+import { UrlModalFeedbackProvider } from "@/components/ui/url-modal-feedback";
 import {
   can,
   getSessionPermissions,
@@ -42,6 +43,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <ToastProvider>
+      <UrlModalFeedbackProvider>
       <div className="min-h-dvh">
         <a href="#konten-utama" className="skip-link">
           Lewati ke konten utama
@@ -62,6 +64,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
         <BottomNav visibleHrefs={visibleHrefs} />
       </div>
+      </UrlModalFeedbackProvider>
     </ToastProvider>
   );
 }

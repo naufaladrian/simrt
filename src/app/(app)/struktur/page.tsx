@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { UrlModalReady } from "@/components/ui/url-modal-feedback";
 import { can, getSessionPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { getSessionGroupIdentity } from "@/modules/auth/queries";
@@ -126,6 +127,7 @@ export default async function StrukturPage({
     : null;
   return (
     <>
+      {mode ? <UrlModalReady /> : null}
       <StructureBoard
         periods={data.periods}
         selectedPeriod={data.selectedPeriod}

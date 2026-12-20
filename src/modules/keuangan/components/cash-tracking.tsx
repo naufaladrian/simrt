@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 
 import { WalletIcon } from "@/components/layout/icons";
 import { cn } from "@/components/ui/cn";
+import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import { formatMonthYear, formatRupiah } from "@/lib/format";
 import type { CashCategory } from "../queries";
 import type { CashTracking, TrackingCell, TrackingRow } from "../tracking";
@@ -125,8 +125,10 @@ export function CashTracking({
       }
 
       return (
-        <Link
+        <PendingModalLink
           href={quickPayHref(row, cell)}
+          loadingTitle="Catat Kas Rutin"
+          closeHref={keuanganHref(hrefState)}
           className={className}
           title={title}
           aria-label={title}
@@ -134,7 +136,7 @@ export function CashTracking({
           prefetch={false}
         >
           {content}
-        </Link>
+        </PendingModalLink>
       );
     }
 
@@ -154,7 +156,10 @@ export function CashTracking({
   }
 
   return (
-    <section className="space-y-5 rounded-md border border-neutral-200 bg-white p-4 sm:p-5">
+    <section
+      className="space-y-5 rounded-md border border-neutral-200 bg-white p-4 sm:p-5"
+      aria-busy={pending}
+    >
       <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
         <div className="flex items-center gap-3">
           <span
@@ -263,6 +268,11 @@ export function CashTracking({
               {formatRupiah(tracking.totalCollected)}
             </p>
           </div>
+          {pending ? (
+            <p role="status" aria-live="polite" className="text-sm font-medium text-brand-700">
+              Memuat pelacakan iuran…
+            </p>
+          ) : null}
         </div>
       </div>
 

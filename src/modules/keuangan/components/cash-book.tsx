@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 import Form from "next/form";
 import Link from "next/link";
 
@@ -7,6 +9,12 @@ import { PageHeader } from "@/components/layout/page-header";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LinkPendingHint } from "@/components/ui/link-pending-hint";
+import {
+  NavigationFormStatus,
+  NavigationSubmitButton,
+} from "@/components/ui/navigation-submit-button";
+import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { formatDateShort, formatMonthYear, formatRupiah } from "@/lib/format";
 import { cashTypeLabels } from "../labels";
@@ -135,6 +143,21 @@ export function CashBook({
   trackingError,
   trackingYear,
 }: CashBookProps) {
+  const [contentNavigation, setContentNavigation] = useState<{
+    from: string;
+    target: string;
+  } | null>(null);
+  const contentKey =
+    tab === "laporan"
+      ? `laporan:${reportRange.startDate}:${reportRange.endDate}`
+      : tab;
+  const isContentLoading =
+    contentNavigation !== null &&
+    contentNavigation.from === contentKey &&
+    contentNavigation.target !== contentKey;
+  const contentStatus = contentNavigation?.target.startsWith("laporan:")
+    ? "Memuat laporan kas…"
+    : "Memuat data keuangan…";
   const listType = tabToListType(tab);
   const baseState = {
     tab,
@@ -148,7 +171,7 @@ export function CashBook({
   let headerAction: ReactNode = null;
   if (listType && canAdd) {
     headerAction = (
-      <Link
+      <PendingModalLink
         href={keuanganHref({
           tab,
           tahun: tab === "kas" ? String(trackingYear) : undefined,
@@ -162,10 +185,12 @@ export function CashBook({
           "w-full print:hidden sm:w-auto",
         )}
         scroll={false}
+        loadingTitle={addLabels[listType]}
+        closeHref={keuanganHref({ tab, tahun: tab === "kas" ? String(trackingYear) : undefined })}
       >
         <PlusIcon className="size-5" />
         {addLabels[listType]}
-      </Link>
+      </PendingModalLink>
     );
   }
 
@@ -175,8 +200,9 @@ export function CashBook({
           category.type === listType && category.archivedAt == null,
       )
     : [];
+
   return (
-    <section className="space-y-5">
+    <section className="space-y-5" aria-busy={isContentLoading}>
       <PageHeader
         title={`Keuangan ${orgName}`}
         description={`Kelola iuran, pemasukan, pengeluaran, dan laporan kas ${groupName}.`}
@@ -238,11 +264,25 @@ export function CashBook({
                 : "border-transparent text-neutral-600 hover:text-neutral-900",
             )}
             scroll={false}
+            onNavigate={() =>
+              setContentNavigation({ from: contentKey, target: item.id })
+            }
           >
             {item.label}
+            <LinkPendingHint label={`Memuat ${item.label.toLowerCase()}…`} />
           </Link>
         ))}
       </nav>
+
+      {isContentLoading ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm font-medium text-brand-800"
+        >
+          {contentStatus}
+        </p>
+      ) : null}
 
       {listType && (
         <div className="space-y-4">
@@ -308,7 +348,7 @@ export function CashBook({
                 Buat kategori pertama agar transaksi dapat dicatat.
               </p>
               {canAdd && (
-                <Link
+                <PendingModalLink
                   href={keuanganHref({
                     tab: "kategori",
                     aksi: "kategori-tambah",
@@ -316,9 +356,11 @@ export function CashBook({
                   })}
                   className={buttonClasses("secondary", "shrink-0 print:hidden")}
                   scroll={false}
+                  loadingTitle="Tambah Kategori"
+                  closeHref={keuanganHref({ tab })}
                 >
                   Buat Kategori
-                </Link>
+                </PendingModalLink>
               )}
             </div>
           )}
@@ -372,6 +414,12 @@ export function CashBook({
                 })}
                 className={presetClass}
                 scroll={false}
+                onNavigate={() =>
+                  setContentNavigation({
+                    from: contentKey,
+                    target: `laporan:${monthStartOffset(today, 0)}:${today}`,
+                  })
+                }
               >
                 Bulan ini
               </Link>
@@ -383,6 +431,12 @@ export function CashBook({
                 })}
                 className={presetClass}
                 scroll={false}
+                onNavigate={() =>
+                  setContentNavigation({
+                    from: contentKey,
+                    target: `laporan:${monthStartOffset(today, -1)}:${monthEndOffset(today, -1)}`,
+                  })
+                }
               >
                 Bulan lalu
               </Link>
@@ -394,6 +448,12 @@ export function CashBook({
                 })}
                 className={presetClass}
                 scroll={false}
+                onNavigate={() =>
+                  setContentNavigation({
+                    from: contentKey,
+                    target: `laporan:${monthStartOffset(today, -2)}:${today}`,
+                  })
+                }
               >
                 3 bulan terakhir
               </Link>
@@ -435,14 +495,15 @@ export function CashBook({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="submit" className={buttonClasses("secondary")}>
+                <NavigationSubmitButton pendingLabel="Memuat laporan…">
                   Tampilkan Laporan
-                </button>
+                </NavigationSubmitButton>
                 {report && (
                   <ReportActions report={report} canExport={canExport} />
                 )}
               </div>
             </div>
+            <NavigationFormStatus label="Memuat laporan…" />
           </Form>
 
           {reportError ? (
@@ -722,12 +783,12 @@ function ListFilterForm({
         </div>
 
         <div className="flex flex-wrap gap-2 xl:col-span-2">
-          <button
-            type="submit"
-            className={buttonClasses("secondary", "flex-1 whitespace-nowrap")}
+          <NavigationSubmitButton
+            pendingLabel="Memuat…"
+            className="flex-1 whitespace-nowrap"
           >
             Terapkan Filter
-          </button>
+          </NavigationSubmitButton>
           {hasFilters && (
             <Link
               href={keuanganHref({
@@ -742,6 +803,7 @@ function ListFilterForm({
           )}
         </div>
       </div>
+      <NavigationFormStatus label="Memuat transaksi…" />
     </Form>
   );
 }
@@ -776,12 +838,14 @@ function TransactionList({
 
         return (
           <li key={transaction.id}>
-            <Link
+            <PendingModalLink
               href={detailHref}
               className="flex min-w-0 items-center justify-between gap-3 p-4 transition-colors hover:bg-neutral-50"
               aria-label={`Lihat detail transaksi ${transaction.description}`}
               scroll={false}
               prefetch={false}
+              loadingTitle="Detail Transaksi"
+              closeHref={keuanganHref(baseState)}
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span
@@ -854,7 +918,7 @@ function TransactionList({
                   {cashTypeLabels[transaction.type]}
                 </p>
               </div>
-            </Link>
+            </PendingModalLink>
           </li>
         );
       })}
@@ -908,7 +972,7 @@ function ListEmptyState({
             Hapus Filter
           </Link>
         ) : canAdd && activeCategoryCount === 0 ? (
-          <Link
+          <PendingModalLink
             href={keuanganHref({
               tab: "kategori",
               aksi: "kategori-tambah",
@@ -916,11 +980,13 @@ function ListEmptyState({
             })}
             className={buttonClasses("secondary", "print:hidden")}
             scroll={false}
+            loadingTitle={addLabels[listType]}
+            closeHref={keuanganHref({ tab: tabToListTypeFromType(listType) })}
           >
             Buat Kategori Pertama
-          </Link>
+          </PendingModalLink>
         ) : canAdd ? (
-          <Link
+          <PendingModalLink
             href={keuanganHref({
               tab: tabToListTypeFromType(listType),
               tahun:
@@ -930,9 +996,11 @@ function ListEmptyState({
             })}
             className={buttonClasses("secondary", "print:hidden")}
             scroll={false}
+            loadingTitle={addLabels[listType]}
+            closeHref={keuanganHref({ tab: tabToListTypeFromType(listType) })}
           >
             {addFirstLabels[listType]}
-          </Link>
+          </PendingModalLink>
         ) : undefined
       }
     />
@@ -969,14 +1037,16 @@ function CategoryPanel({
           tetap terbaca di transaksi lama.
         </p>
         {canAdd && (
-          <Link
+          <PendingModalLink
             href={keuanganHref({ tab: "kategori", aksi: "kategori-tambah" })}
             className={buttonClasses("primary", "w-full shrink-0 sm:w-auto print:hidden")}
             scroll={false}
+            loadingTitle="Tambah Kategori"
+            closeHref={keuanganHref({ tab: "kategori" })}
           >
             <PlusIcon className="size-4" />
             Tambah Kategori
-          </Link>
+          </PendingModalLink>
         )}
       </div>
 
@@ -1020,7 +1090,7 @@ function CategoryPanel({
                       </div>
                       <span className="flex shrink-0 items-center gap-2">
                         {canEdit && (
-                          <Link
+                          <PendingModalLink
                             href={keuanganHref({
                               tab: "kategori",
                               aksi: "kategori-ubah",
@@ -1030,12 +1100,14 @@ function CategoryPanel({
                             aria-label={`Ubah kategori ${category.name}`}
                             scroll={false}
                             prefetch={false}
+                            loadingTitle="Ubah Kategori"
+                            closeHref={keuanganHref({ tab: "kategori" })}
                           >
                             Ubah
-                          </Link>
+                          </PendingModalLink>
                         )}
                         {canArchive ? (
-                          <Link
+                          <PendingModalLink
                             href={keuanganHref({
                               tab: "kategori",
                               aksi: "kategori-arsip",
@@ -1046,9 +1118,11 @@ function CategoryPanel({
                             title="Klik untuk mengarsipkan kategori"
                             scroll={false}
                             prefetch={false}
+                            loadingTitle="Arsipkan Kategori"
+                            closeHref={keuanganHref({ tab: "kategori" })}
                           >
                             Aktif
-                          </Link>
+                          </PendingModalLink>
                         ) : (
                           <span className="inline-flex min-h-11 items-center rounded-full bg-success-bg px-2.5 text-xs font-semibold text-success">
                             Aktif

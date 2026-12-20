@@ -136,7 +136,10 @@ export function RulesEditor({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" aria-busy={pending}>
+      <span role="status" aria-live="polite" className="sr-only">
+        {pending ? "Menyimpan perubahan tata tertib…" : ""}
+      </span>
       {!canEdit && !canPublish ? (
         <p className="rounded-md bg-neutral-100 p-3 text-sm leading-6 text-neutral-600">
           Anda hanya dapat melihat tata tertib. Pengurus dengan izin mengubah
@@ -245,7 +248,7 @@ export function RulesEditor({
                 onClick={handleSaveDraft}
                 disabled={pending}
               >
-                {pending ? "Memproses..." : "Simpan draf"}
+                {pending ? "Menyimpan draf…" : "Simpan draf"}
               </Button>
             ) : null}
 
@@ -255,7 +258,7 @@ export function RulesEditor({
                 onClick={handlePublish}
                 disabled={pending || publishDisabledReason !== null}
               >
-                Publikasikan
+                {pending ? "Mempublikasikan…" : "Publikasikan"}
               </Button>
             ) : null}
 
@@ -336,7 +339,7 @@ export function RulesEditor({
               onClick={handleUnpublish}
               disabled={pending}
             >
-              {pending ? "Memproses..." : "Tarik publikasi"}
+                {pending ? "Menarik publikasi…" : "Tarik publikasi"}
             </Button>
           </div>
         }

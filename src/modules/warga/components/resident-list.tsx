@@ -1,9 +1,17 @@
+"use client";
+
 import Form from "next/form";
 import Link from "next/link";
 
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LinkPendingHint } from "@/components/ui/link-pending-hint";
+import {
+  NavigationFormStatus,
+  NavigationSubmitButton,
+} from "@/components/ui/navigation-submit-button";
+import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { UsersIcon } from "@/components/layout/icons";
 import { PageHeader } from "@/components/layout/page-header";
@@ -60,15 +68,17 @@ export function ResidentList({
 
   function rowAction(resident: Resident, mode: "detail" | "edit" | "restore", label: string) {
     return (
-      <Link
+      <PendingModalLink
         href={residentListHref(status, search, { mode, id: resident.id })}
+        loadingTitle={label === "Detail" ? "Detail Warga" : label === "Ubah" ? "Ubah Data Warga" : "Pulihkan Warga"}
+        closeHref={residentListHref(status, search)}
         className={cn(buttonClasses("secondary", "px-3"), "print:hidden")}
         aria-label={`${label} ${resident.name}`}
         prefetch={false}
         scroll={false}
       >
         {label}
-      </Link>
+      </PendingModalLink>
     );
   }
 
@@ -78,14 +88,24 @@ export function ResidentList({
         title="Data Warga"
         description={groupName}
         actions={canAdd && (
-          <Link href={addHref} className={buttonClasses("primary", "w-full sm:w-auto print:hidden")} scroll={false}>
+          <PendingModalLink
+            href={addHref}
+            loadingTitle="Tambah Warga"
+            closeHref={residentListHref(status, search)}
+            className={buttonClasses("primary", "w-full sm:w-auto print:hidden")}
+            scroll={false}
+          >
             Tambah Warga
-          </Link>
+          </PendingModalLink>
         )}
       />
 
       <div className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-white p-3 sm:flex-row sm:items-center print:hidden">
-        <Form action="/warga" className="flex min-w-0 flex-1 gap-2" scroll={false}>
+        <Form
+          action="/warga"
+          className="flex min-w-0 flex-1 flex-wrap gap-2"
+          scroll={false}
+        >
           {archived && <input name="status" type="hidden" value="arsip" />}
           <label htmlFor="resident-search" className="sr-only">Cari nama atau alamat</label>
           <input
@@ -97,7 +117,8 @@ export function ResidentList({
             placeholder="Cari nama atau alamat"
             className="min-h-11 w-full min-w-0 rounded-md border border-neutral-300 px-3 text-sm"
           />
-          <button className={buttonClasses("secondary")} type="submit">Cari</button>
+          <NavigationSubmitButton pendingLabel="Mencari…">Cari</NavigationSubmitButton>
+          <NavigationFormStatus label="Memuat daftar warga…" />
         </Form>
         <nav aria-label="Status warga" className="grid shrink-0 grid-cols-2 gap-1 rounded-md bg-neutral-100 p-1">
           {(["active", "archived"] as const).map((tab) => (
@@ -112,6 +133,7 @@ export function ResidentList({
               scroll={false}
             >
               {statusLabels[tab]} ({counts[tab]})
+              <LinkPendingHint label="Memuat daftar warga…" />
             </Link>
           ))}
         </nav>
@@ -123,9 +145,9 @@ export function ResidentList({
           title={search ? "Warga tidak ditemukan" : archived ? "Belum ada warga di arsip" : "Belum ada warga aktif"}
           description={search ? "Coba kata kunci nama atau alamat lain." : archived ? undefined : "Data warga aktif akan tampil di sini."}
           action={canAdd && !archived && !search && (
-            <Link href={addHref} className={buttonClasses("secondary", "print:hidden")} scroll={false}>
+            <PendingModalLink href={addHref} loadingTitle="Tambah Warga" closeHref={residentListHref(status, search)} className={buttonClasses("secondary", "print:hidden")} scroll={false}>
               Tambah Warga Pertama
-            </Link>
+            </PendingModalLink>
           )}
         />
       ) : (

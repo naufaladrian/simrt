@@ -379,7 +379,7 @@ export function ActivityDialog({
             )}
             {canPublish && !archived && !published && (
               <Button onClick={submitPublish} disabled={pending}>
-                {pending ? "Memproses…" : "Publikasikan"}
+                {pending ? "Mempublikasikan…" : "Publikasikan"}
               </Button>
             )}
             {canPublish && !archived && published && (
@@ -552,7 +552,7 @@ export function ActivityDialog({
               onClick={submitUnpublish}
               disabled={pending}
             >
-              {pending ? "Memproses…" : "Batalkan Publikasi"}
+                {pending ? "Membatalkan publikasi…" : "Batalkan Publikasi"}
             </Button>
           </div>
         </div>

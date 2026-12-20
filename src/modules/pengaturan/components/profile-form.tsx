@@ -129,7 +129,7 @@ export function ProfileForm({ profile, canEdit }: ProfileFormProps) {
   }
 
   return (
-    <form onSubmit={submitProfile} className="space-y-5" noValidate>
+    <form onSubmit={submitProfile} className="space-y-5" noValidate aria-busy={pending}>
       <p className="rounded-md border border-info/30 bg-info-bg p-3 text-sm leading-6 text-info">
         Perubahan profil akan tampil di halaman publik setelah disimpan. Nama,
         nomor RT/RW, wilayah, alamat, dan deskripsi singkat dapat dibaca
@@ -238,8 +238,11 @@ export function ProfileForm({ profile, canEdit }: ProfileFormProps) {
         {canEdit ? (
           <div>
             <Button type="submit" disabled={pending}>
-              {pending ? "Menyimpan..." : "Simpan profil"}
+              {pending ? "Menyimpan profil…" : "Simpan profil"}
             </Button>
+            <span role="status" aria-live="polite" className="sr-only">
+              {pending ? "Menyimpan profil…" : ""}
+            </span>
           </div>
         ) : null}
       </fieldset>

@@ -202,7 +202,17 @@ export function ResidentDialog({
                 Batal
               </Button>
               <Button type="submit" variant={mode === "archive" ? "danger" : "primary"}>
-                {pending ? "Menyimpan…" : mode === "archive" ? "Arsipkan" : mode === "restore" ? "Pulihkan" : "Simpan"}
+                {pending
+                  ? mode === "archive"
+                    ? "Mengarsipkan…"
+                    : mode === "restore"
+                      ? "Memulihkan…"
+                      : "Menyimpan…"
+                  : mode === "archive"
+                    ? "Arsipkan"
+                    : mode === "restore"
+                      ? "Pulihkan"
+                      : "Simpan"}
               </Button>
             </div>
           </fieldset>

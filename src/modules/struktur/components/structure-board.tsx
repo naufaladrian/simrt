@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import {
@@ -12,6 +11,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import { formatDateShort, formatDateTime } from "@/lib/format";
 import {
   buildPositionHierarchy,
@@ -832,12 +832,14 @@ function ChartCard({
   }
 
   return (
-    <Link
+    <PendingModalLink
       href={structureHref(periodId, {
         mode: "edit-position",
         id: position.id,
       })}
       aria-label={`Ubah jabatan ${position.name}`}
+      loadingTitle="Ubah Jabatan"
+      closeHref={structureHref(periodId)}
       prefetch={false}
       scroll={false}
       style={style}
@@ -847,7 +849,7 @@ function ChartCard({
       )}
     >
       {body}
-    </Link>
+    </PendingModalLink>
   );
 }
 
@@ -937,45 +939,51 @@ function PositionActions({
     <div className="flex flex-wrap gap-2 print:hidden">
       {canEdit ? (
         <>
-          <Link
+          <PendingModalLink
             href={structureHref(periodId, {
               mode: "edit-position",
               id: position.id,
             })}
             className={buttonClasses("secondary", "px-3")}
             aria-label={`Ubah jabatan ${position.name}`}
+            loadingTitle="Ubah Jabatan"
+            closeHref={structureHref(periodId)}
             prefetch={false}
             scroll={false}
           >
             Ubah
-          </Link>
-          <Link
+          </PendingModalLink>
+          <PendingModalLink
             href={structureHref(periodId, {
               mode: "assign-holder",
               id: position.id,
             })}
             className={buttonClasses("secondary", "px-3")}
             aria-label={`Pilih pemegang jabatan ${position.name}`}
+            loadingTitle="Pilih Pemegang Jabatan"
+            closeHref={structureHref(periodId)}
             prefetch={false}
             scroll={false}
           >
             Pilih Pemegang
-          </Link>
+          </PendingModalLink>
         </>
       ) : null}
       {canArchive ? (
-        <Link
+        <PendingModalLink
           href={structureHref(periodId, {
             mode: "archive-position",
             id: position.id,
           })}
           className={archiveLinkClass}
           aria-label={`Arsipkan jabatan ${position.name}`}
+          loadingTitle="Arsipkan Jabatan"
+          closeHref={structureHref(periodId)}
           prefetch={false}
           scroll={false}
         >
           Arsipkan
-        </Link>
+        </PendingModalLink>
       ) : null}
     </div>
   );
@@ -1129,28 +1137,32 @@ export function StructureBoard({
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             {canAdd ? (
-              <Link
+              <PendingModalLink
                 href={structureHref(selectedPeriod?.id, {
                   mode: "add-period",
                 })}
                 className={buttonClasses("secondary", "w-full sm:w-auto")}
                 prefetch={false}
                 scroll={false}
+                loadingTitle="Buat Periode"
+                closeHref={structureHref(selectedPeriod?.id)}
               >
                 Periode Baru
-              </Link>
+              </PendingModalLink>
             ) : null}
             {canAdd && selectedPeriod ? (
-              <Link
+              <PendingModalLink
                 href={structureHref(selectedPeriod.id, {
                   mode: "add-position",
                 })}
                 className={buttonClasses("primary", "w-full sm:w-auto")}
                 prefetch={false}
                 scroll={false}
+                loadingTitle="Tambah Jabatan"
+                closeHref={structureHref(selectedPeriod.id)}
               >
                 Tambah Jabatan
-              </Link>
+              </PendingModalLink>
             ) : null}
           </div>
         }
@@ -1167,14 +1179,16 @@ export function StructureBoard({
           }
           action={
             canAdd ? (
-              <Link
+              <PendingModalLink
                 href={structureHref(null, { mode: "add-period" })}
                 className={buttonClasses("secondary")}
                 prefetch={false}
                 scroll={false}
+                loadingTitle="Buat Periode"
+                closeHref={structureHref()}
               >
                 Buat Periode Pertama
-              </Link>
+              </PendingModalLink>
             ) : undefined
           }
         />
@@ -1189,16 +1203,18 @@ export function StructureBoard({
               {periodStatus ? <PeriodStatusBadge status={periodStatus} /> : null}
             </div>
             {canEdit ? (
-              <Link
+              <PendingModalLink
                 href={structureHref(selectedPeriod.id, {
                   mode: "edit-period",
                 })}
                 className={buttonClasses("secondary", "w-full sm:w-auto")}
                 prefetch={false}
                 scroll={false}
+                loadingTitle="Ubah Periode"
+                closeHref={structureHref(selectedPeriod.id)}
               >
                 Ubah Periode
-              </Link>
+              </PendingModalLink>
             ) : null}
           </div>
 
@@ -1238,16 +1254,18 @@ export function StructureBoard({
                 description="Tambahkan jabatan pertama untuk mulai menyusun bagan periode ini."
                 action={
                   canAdd ? (
-                    <Link
+                    <PendingModalLink
                       href={structureHref(selectedPeriod.id, {
                         mode: "add-position",
                       })}
                       className={buttonClasses("secondary")}
                       prefetch={false}
                       scroll={false}
+                      loadingTitle="Tambah Jabatan"
+                      closeHref={structureHref(selectedPeriod.id)}
                     >
                       Tambah Jabatan Pertama
-                    </Link>
+                    </PendingModalLink>
                   ) : undefined
                 }
               />
