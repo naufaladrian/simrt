@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   permissionActions,
   permissionModules,
-  sensitiveResidentAction,
+  supportedActionsForModule,
 } from "@/lib/permissions";
 
 // Aturan kata sandi hanya panjang; tidak ada syarat komposisi karakter.
@@ -88,6 +88,24 @@ export type DisableGroupAccountInput = z.infer<
   typeof disableGroupAccountSchema
 >;
 
+export const updateGroupAccountUsernameSchema = z.object({
+  userId: z.uuid({ error: "Akun tidak ditemukan." }),
+  username: usernameSchema,
+});
+
+export type UpdateGroupAccountUsernameInput = z.infer<
+  typeof updateGroupAccountUsernameSchema
+>;
+
+export const resetGroupAccountPasswordSchema = z.object({
+  userId: z.uuid({ error: "Akun tidak ditemukan." }),
+  password: passwordSchema,
+});
+
+export type ResetGroupAccountPasswordInput = z.infer<
+  typeof resetGroupAccountPasswordSchema
+>;
+
 export const loginSchema = z.object({
   username: usernameSchema,
   password: z
@@ -120,14 +138,11 @@ export const rolePermissionSchema = z
     action: z.enum(permissionActions, { error: "Aksi izin tidak valid." }),
   })
   .superRefine((permission, ctx) => {
-    if (
-      permission.action === sensitiveResidentAction &&
-      permission.module !== "warga"
-    ) {
+    if (!supportedActionsForModule(permission.module).includes(permission.action)) {
       ctx.addIssue({
         code: "custom",
         path: ["action"],
-        message: "Izin lihat data sensitif hanya tersedia untuk modul Warga.",
+        message: "Aksi izin tidak tersedia untuk modul ini.",
       });
     }
   });

@@ -23,10 +23,12 @@ export const standardPermissionActions = [
 ] as const;
 
 export const sensitiveResidentAction = "lihatSensitif";
+export const manageCredentialsAction = "kelolaKredensial";
 
 export const permissionActions = [
   ...standardPermissionActions,
   sensitiveResidentAction,
+  manageCredentialsAction,
 ] as const;
 
 export type PermissionModule = (typeof permissionModules)[number];
@@ -36,12 +38,23 @@ export type StandardPermissionAction = (typeof standardPermissionActions)[number
 export function supportedActionsForModule(
   module: PermissionModule,
 ): readonly PermissionAction[] {
-  return module === "warga" ? permissionActions : standardPermissionActions;
+  if (module === "warga") return permissionActions;
+  if (module === "pengaturan") {
+    return [...standardPermissionActions, manageCredentialsAction];
+  }
+  return standardPermissionActions;
 }
 
 export type Permission =
   | { module: "warga"; action: PermissionAction }
-  | { module: Exclude<PermissionModule, "warga">; action: StandardPermissionAction };
+  | {
+      module: "pengaturan";
+      action: StandardPermissionAction | typeof manageCredentialsAction;
+    }
+  | {
+      module: Exclude<PermissionModule, "warga" | "pengaturan">;
+      action: StandardPermissionAction;
+    };
 
 export type Permissions = {
   isDefaultAdmin: boolean;

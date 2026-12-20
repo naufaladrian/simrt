@@ -4,6 +4,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   getSessionPermissions,
+  can,
   permissionActions,
   permissionModules,
   supportedActionsForModule,
@@ -112,7 +113,12 @@ export async function getGroupAccountManagement(
   const db = getDb();
   const { orgId, groupId, roleId } = session.user;
 
-  if (!(await isActiveSuperAdmin(db, { orgId, groupId, roleId }))) {
+  const permissions = await getSessionPermissions(session);
+  if (
+    !(await isActiveSuperAdmin(db, { orgId, groupId, roleId })) &&
+    !permissions?.isDefaultAdmin &&
+    !can(permissions ?? { isDefaultAdmin: false, modules: {} }, "pengaturan", "kelolaKredensial")
+  ) {
     return null;
   }
 
@@ -257,6 +263,20 @@ export type GroupRoleManagement = {
   roles: GroupRoleSummary[];
   permissionMatrix: GroupPermissionMatrixRow[];
 };
+
+export async function getSessionRoleName(session: Session): Promise<string> {
+  const [role] = await getDb()
+    .select({ name: roles.name })
+    .from(roles)
+    .where(
+      groupScoped(session.user.orgId, session.user.groupId).where(
+        roles,
+        eq(roles.id, session.user.roleId),
+      ),
+    )
+    .limit(1);
+  return role?.name ?? "Peran tidak tersedia";
+}
 
 const moduleOrder = new Map(
   permissionModules.map((module, index) => [module, index]),

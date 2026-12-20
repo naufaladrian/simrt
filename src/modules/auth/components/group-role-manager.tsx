@@ -47,6 +47,7 @@ const actionLabels: Record<string, string> = {
   publikasi: "Publikasi",
   ekspor: "Ekspor",
   lihatSensitif: "Lihat data sensitif",
+  kelolaKredensial: "Kelola kredensial akun",
 };
 
 function permissionKey(module: string, action: string) {

@@ -77,6 +77,8 @@ export default async function PengaturanPage({
     permissions !== null && can(permissions, "pengaturan", "ubah");
   const canPublishOrganization =
     permissions !== null && can(permissions, "pengaturan", "publikasi");
+  const canManageCredentials =
+    permissions !== null && can(permissions, "pengaturan", "kelolaKredensial");
 
   const tabs: Array<{ id: PengaturanSection; label: string }> = [
     { id: "umum", label: "Umum" },
@@ -284,6 +286,8 @@ export default async function PengaturanPage({
               accounts={accountManagement.accounts}
               roles={accountManagement.roles}
               currentUserId={session.user.id}
+              canManageCredentials={canManageCredentials}
+              canManageAccounts={permissions?.isDefaultAdmin ?? false}
             />
           </section>
         ) : null}

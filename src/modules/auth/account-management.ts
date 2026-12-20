@@ -1,8 +1,9 @@
 import "server-only";
 
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import { secureAction } from "@/lib/action";
+import { can, loadPermissions } from "@/lib/permissions";
 import { groupScoped } from "@/lib/scope";
 import {
   assertNotLastSuperAdmin,
@@ -15,6 +16,7 @@ import {
   roles,
   USER_USERNAME_UNIQUE_CONSTRAINT,
   users,
+  sessions,
 } from "./schema";
 import {
   changeGroupAccountRoleSchema,
@@ -24,6 +26,10 @@ import {
   type ChangeGroupAccountRoleInput,
   type CreateGroupAccountInput,
   type DisableGroupAccountInput,
+  type ResetGroupAccountPasswordInput,
+  type UpdateGroupAccountUsernameInput,
+  resetGroupAccountPasswordSchema,
+  updateGroupAccountUsernameSchema,
 } from "./validators";
 
 const USERNAME_TAKEN_MESSAGE = "Username sudah digunakan.";
@@ -32,6 +38,7 @@ const FORBIDDEN_MESSAGE =
 const ACCOUNT_NOT_FOUND_MESSAGE = "Akun tidak ditemukan.";
 const ROLE_NOT_FOUND_MESSAGE = "Peran tidak ditemukan atau sudah diarsipkan.";
 const ALREADY_DISABLED_MESSAGE = "Akun sudah dinonaktifkan.";
+const CREDENTIAL_FORBIDDEN_MESSAGE = "Anda tidak berwenang mengelola kredensial akun ini.";
 
 class AccountManagementError extends Error {
   constructor(
@@ -350,5 +357,102 @@ export const disableGroupAccount = secureAction<
       groupId,
       roleId: account.roleId,
     };
+  },
+});
+
+async function assertCanManageCredentials(
+  db: Parameters<typeof isActiveSuperAdmin>[0],
+  session: { user: { orgId: string; groupId: string; roleId: string } },
+  targetRoleId: string,
+): Promise<void> {
+  const actorIsSuperAdmin = await isActiveSuperAdmin(db, session.user);
+  const [targetRole] = await db
+    .select({ id: roles.id, isDefaultAdmin: roles.isDefaultAdmin })
+    .from(roles)
+    .where(
+      groupScoped(session.user.orgId, session.user.groupId).where(
+        roles,
+        eq(roles.id, targetRoleId),
+        isNull(roles.archivedAt),
+      ),
+    )
+    .limit(1);
+
+  if (!targetRole || (targetRole.isDefaultAdmin && !actorIsSuperAdmin)) {
+    throw new AccountManagementError(CREDENTIAL_FORBIDDEN_MESSAGE, "FORBIDDEN");
+  }
+
+  if (actorIsSuperAdmin) return;
+
+  const actorPermissions = await loadPermissions(
+    session.user.orgId,
+    session.user.groupId,
+    session.user.roleId,
+  );
+  const targetPermissions = await loadPermissions(
+    session.user.orgId,
+    session.user.groupId,
+    targetRoleId,
+  );
+  for (const [module, actions] of Object.entries(targetPermissions.modules)) {
+    for (const action of actions) {
+      if (!can(actorPermissions, module as keyof typeof actorPermissions.modules, action)) {
+        throw new AccountManagementError(CREDENTIAL_FORBIDDEN_MESSAGE, "FORBIDDEN");
+      }
+    }
+  }
+}
+
+export type CredentialChangeData = { userId: string; username: string; self: boolean };
+
+async function findCredentialTarget(
+  db: Parameters<typeof isActiveSuperAdmin>[0],
+  orgId: string,
+  groupId: string,
+  userId: string,
+) {
+  const [account] = await db
+    .select({ id: users.id, username: users.username, roleId: users.roleId })
+    .from(users)
+    .where(groupScoped(orgId, groupId).where(users, eq(users.id, userId)))
+    .limit(1)
+    .for("update");
+  if (!account) throw new AccountManagementError(ACCOUNT_NOT_FOUND_MESSAGE, "NOT_FOUND");
+  return account;
+}
+
+export const updateGroupAccountUsername = secureAction<
+  UpdateGroupAccountUsernameInput,
+  CredentialChangeData
+>({
+  kind: "write", module: "pengaturan", action: "kelolaKredensial",
+  schema: updateGroupAccountUsernameSchema, mapError: mapAccountManagementError,
+  audit: { action: "user.username.changed", entityType: "user", entityId: (data) => data.userId,
+    metadata: (data) => ({ username: data.username }) },
+  handler: async ({ db, session, orgId, groupId, input }) => {
+    const account = await findCredentialTarget(db, orgId, groupId, input.userId);
+    await assertCanManageCredentials(db, session, account.roleId);
+    const username = normalizeUsername(input.username);
+    if (!username) throw new AccountManagementError("Username tidak valid.", "VALIDATION");
+    await db.update(users).set({ username }).where(groupScoped(orgId, groupId).where(users, eq(users.id, account.id)));
+    await db.delete(sessions).where(and(eq(sessions.orgId, orgId), eq(sessions.userId, account.id)));
+    return { userId: account.id, username, self: account.id === session.user.id };
+  },
+});
+
+export const resetGroupAccountPassword = secureAction<
+  ResetGroupAccountPasswordInput,
+  CredentialChangeData
+>({
+  kind: "write", module: "pengaturan", action: "kelolaKredensial",
+  schema: resetGroupAccountPasswordSchema, mapError: mapAccountManagementError,
+  audit: { action: "user.password.reset", entityType: "user", entityId: (data) => data.userId,
+    metadata: (data) => ({ username: data.username }) },
+  handler: async ({ db, session, orgId, groupId, input }) => {
+    const account = await findCredentialTarget(db, orgId, groupId, input.userId);
+    await assertCanManageCredentials(db, session, account.roleId);
+    await db.update(users).set({ passwordHash: await hashPassword(input.password), passwordChangedAt: new Date(), mustChangePassword: false }).where(groupScoped(orgId, groupId).where(users, eq(users.id, account.id)));
+    await db.delete(sessions).where(and(eq(sessions.orgId, orgId), eq(sessions.userId, account.id)));
+    return { userId: account.id, username: account.username, self: account.id === session.user.id };
   },
 });

@@ -24,7 +24,11 @@ export function getDefaultRoles(): DefaultRole[] {
         if (module === "warga") {
           return permissionActions.map((action) => ({ module, action }));
         }
-
+        if (module === "pengaturan") {
+          return [...standardPermissionActions, "kelolaKredensial" as const].map(
+            (action) => ({ module, action }),
+          );
+        }
         return standardPermissionActions.map((action) => ({ module, action }));
       }),
     },

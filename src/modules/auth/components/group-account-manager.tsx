@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -16,13 +17,16 @@ import {
   changeGroupAccountRoleAction,
   createGroupAccountAction,
   disableGroupAccountAction,
+  resetGroupAccountPasswordAction,
+  updateGroupAccountUsernameAction,
 } from "../actions";
 import type { GroupAccount, GroupRoleOption } from "../queries";
 
 type DialogState =
   | { kind: "create" }
   | { kind: "role"; account: GroupAccount }
-  | { kind: "disable"; account: GroupAccount };
+  | { kind: "disable"; account: GroupAccount }
+  | { kind: "credentials"; account: GroupAccount };
 
 const fieldClass =
   "min-h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-base aria-invalid:border-danger";
@@ -50,13 +54,18 @@ export function GroupAccountManager({
   accounts,
   roles,
   currentUserId,
+  canManageCredentials,
+  canManageAccounts,
 }: {
   groupName: string;
   accounts: GroupAccount[];
   roles: GroupRoleOption[];
   currentUserId: string;
+  canManageCredentials: boolean;
+  canManageAccounts: boolean;
 }) {
   const baseId = useId();
+  const router = useRouter();
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<ActionFieldErrors>({});
@@ -186,6 +195,41 @@ export function GroupAccountManager({
     });
   }
 
+  function submitCredential(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending || dialog?.kind !== "credentials") return;
+    const form = new FormData(event.currentTarget);
+    const account = dialog.account;
+    const username = String(form.get("username") ?? "");
+    const password = String(form.get("password") ?? "");
+    setError(""); setFieldErrors({}); setNotice(null);
+    startTransition(async () => {
+      const usernameResult = await updateGroupAccountUsernameAction({
+        userId: account.id,
+        username,
+      });
+      if (!usernameResult.ok) {
+        setError(usernameResult.error);
+        setFieldErrors(usernameResult.fieldErrors ?? {});
+        return;
+      }
+      if (password) {
+        const passwordResult = await resetGroupAccountPasswordAction({
+          userId: account.id,
+          password,
+        });
+        if (!passwordResult.ok) {
+          setError(passwordResult.error);
+          setFieldErrors(passwordResult.fieldErrors ?? {});
+          return;
+        }
+      }
+      setNotice(`Kredensial akun berhasil diperbarui. Semua sesi lama telah dicabut.`);
+      setDialog(null);
+      if (usernameResult.data.self) router.push("/masuk");
+    });
+  }
+
   const roleOptions = (defaultValue: string) => (
     <>
       {dialog?.kind === "create" ? (
@@ -220,12 +264,12 @@ export function GroupAccountManager({
           <span className="font-semibold text-neutral-900">{groupName}</span>.{" "}
           Akun baru dapat langsung masuk sesuai izin perannya.
         </p>
-        <Button
+        {canManageAccounts ? <Button
           onClick={() => openDialog({ kind: "create" })}
           disabled={roles.length === 0}
         >
           Tambah akun
-        </Button>
+        </Button> : null}
       </div>
 
       {notice ? (
@@ -295,14 +339,17 @@ export function GroupAccountManager({
                     )}
                     {active ? "Aktif" : "Nonaktif"}
                   </span>
-                  <Button
+                  {canManageAccounts ? <Button
                     variant="secondary"
                     onClick={() => openDialog({ kind: "role", account })}
                     aria-label={`Ubah peran ${account.name}`}
                   >
                     Ubah peran
-                  </Button>
-                  {active ? (
+                  </Button> : null}
+                  {canManageCredentials ? (
+                    <Button variant="secondary" onClick={() => openDialog({ kind: "credentials", account })}>Ubah kredensial</Button>
+                  ) : null}
+                  {active && canManageAccounts ? (
                     <Button
                       variant="danger"
                       onClick={() => openDialog({ kind: "disable", account })}
@@ -592,6 +639,26 @@ export function GroupAccountManager({
                 {pending ? "Sedang menonaktifkan…" : "Nonaktifkan akun"}
               </Button>
             </fieldset>
+          </form>
+        </Modal>
+      ) : null}
+      {dialog?.kind === "credentials" ? (
+        <Modal open onClose={closeDialog} title="Ubah kredensial akun" description={`${dialog.account.name} (@${dialog.account.username})`}>
+          <form onSubmit={submitCredential} aria-busy={pending} className="space-y-4">
+            {error ? <p role="alert" className="rounded-md bg-danger-bg p-3 text-sm text-danger">{error}</p> : null}
+            <fieldset disabled={pending} className="space-y-4">
+              <div className="space-y-1">
+                <label htmlFor={fieldId("username")} className="block text-sm font-semibold text-neutral-900">Username baru</label>
+                <input id={fieldId("username")} name="username" type="text" defaultValue={dialog.account.username} autoComplete="username" className={fieldClass} required />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor={fieldId("password")} className="block text-sm font-semibold text-neutral-900">Kata sandi baru</label>
+                <input id={fieldId("password")} name="password" type="password" autoComplete="new-password" className={fieldClass} />
+                <p className="text-xs text-neutral-600">Kosongkan bila kata sandi tidak perlu diubah. Jika diisi, gunakan 8 sampai 128 karakter.</p>
+              </div>
+            </fieldset>
+            <p className="text-sm leading-6 text-neutral-600">Semua sesi aktif akun ini akan dicabut.</p>
+            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={closeDialog} disabled={pending}>Batal</Button><Button type="submit" disabled={pending}>{pending ? "Sedang menyimpan…" : "Simpan"}</Button></div>
           </form>
         </Modal>
       ) : null}

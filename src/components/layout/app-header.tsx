@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { ShieldCheckIcon } from "./icons";
 import { getNavItem } from "./nav-items";
 
-export function AppHeader({ groupName }: { groupName: string }) {
+export function AppHeader({ groupName, userName, roleName }: { groupName: string; userName: string; roleName: string }) {
   const pathname = usePathname();
   const current = getNavItem(pathname);
 
@@ -29,10 +29,16 @@ export function AppHeader({ groupName }: { groupName: string }) {
           </div>
         </div>
 
-        <span className="flex shrink-0 items-center gap-2 rounded-md border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-600">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="min-w-0 max-w-20 text-right sm:max-w-40">
+            <p className="truncate text-xs font-semibold text-neutral-900">{userName}</p>
+            <p className="truncate text-xs text-neutral-500">{roleName}</p>
+          </div>
+        <span className="flex max-w-32 shrink-0 items-center gap-2 truncate rounded-md border border-neutral-200 bg-white px-3 py-2 text-xs font-medium text-neutral-600 sm:max-w-48">
           <ShieldCheckIcon className="hidden h-4 w-4 text-brand-600 sm:block" aria-hidden="true" />
           {groupName}
         </span>
+        </div>
       </div>
     </header>
   );

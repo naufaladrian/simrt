@@ -20,9 +20,12 @@ import {
   changeGroupAccountRole,
   createGroupAccount,
   disableGroupAccount,
+  resetGroupAccountPassword,
+  updateGroupAccountUsername,
   type ChangedGroupAccountRoleData,
   type CreatedGroupAccountData,
   type DisabledGroupAccountData,
+  type CredentialChangeData,
 } from "./account-management";
 import {
   firstGroupAdminAction,
@@ -314,6 +317,22 @@ export async function disableGroupAccountAction(
     revalidatePath("/pengaturan");
   }
 
+  return result;
+}
+
+export async function updateGroupAccountUsernameAction(
+  input: unknown,
+): Promise<ActionResult<CredentialChangeData>> {
+  const result = await updateGroupAccountUsername(input);
+  if (result.ok) revalidatePath("/pengaturan");
+  return result;
+}
+
+export async function resetGroupAccountPasswordAction(
+  input: unknown,
+): Promise<ActionResult<CredentialChangeData>> {
+  const result = await resetGroupAccountPassword(input);
+  if (result.ok) revalidatePath("/pengaturan");
   return result;
 }
 

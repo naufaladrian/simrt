@@ -10,7 +10,7 @@ import {
   type PermissionModule,
 } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
-import { getSessionGroupName } from "@/modules/auth/queries";
+import { getSessionGroupName, getSessionRoleName } from "@/modules/auth/queries";
 
 export const instant = false;
 
@@ -25,8 +25,9 @@ const navPermissionModules: Record<string, PermissionModule> = {
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await requireSession();
-  const [groupName, permissions] = await Promise.all([
+  const [groupName, roleName, permissions] = await Promise.all([
     getSessionGroupName(session),
+    getSessionRoleName(session),
     getSessionPermissions(session),
   ]);
   const visibleHrefs = NAV_ITEMS.filter((item) => {
@@ -49,7 +50,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <Sidebar visibleHrefs={visibleHrefs} />
 
         <div className="lg:pl-64 print:pl-0">
-          <AppHeader groupName={groupName} />
+          <AppHeader groupName={groupName} userName={session.user.name} roleName={roleName} />
           <main
             id="konten-utama"
             tabIndex={-1}
