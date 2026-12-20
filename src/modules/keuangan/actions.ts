@@ -4,18 +4,20 @@ import "server-only";
 
 import { eq, isNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import {
-  cashCategories,
-  cashTransactions,
-  groups,
-  residents,
-} from "@/db/schema";
+import { cashCategories, cashTransactions, residents } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import type { ActionResult } from "@/lib/errors";
 import { can, getSessionPermissions } from "@/lib/permissions";
-import { groupScoped, scoped } from "@/lib/scope";
-import { buildCashReport, type CashReport } from "./queries";
-import { cashTypeLabels } from "./labels";
+import { groupScoped } from "@/lib/scope";
+import {
+  buildCashExportRows,
+  buildCashReportCsv,
+  buildCashReportXlsx,
+  cashExportFilename,
+  type CashExportFile,
+  type CashExportFormat,
+} from "./export";
+import { listCashExportTransactions } from "./queries";
 import type { CashCategoryMetadata, CashTransactionType } from "./schema";
 import {
   archiveCategorySchema,
@@ -413,79 +415,82 @@ const archiveCategoryAction = secureAction({
   },
 });
 
-function csvCell(value: string | number): string {
-  if (typeof value === "number") return String(value);
-  // Cegah formula injection saat dibuka di aplikasi spreadsheet.
-  const guarded = /^[=+\-@]/.test(value) ? `'${value}` : value;
-  if (/[",\r\n]/.test(guarded)) {
-    return `"${guarded.replaceAll('"', '""')}"`;
-  }
-  return guarded;
-}
-
-function buildReportCsv(groupName: string, report: CashReport): string {
-  const rows: Array<Array<string | number>> = [
-    ["Laporan Kas", groupName],
-    ["Periode", `${report.startDate} s.d. ${report.endDate}`],
-    [],
-    ["Saldo Awal", report.openingBalance],
-    ["Total Kas Rutin", report.totalKasRutin],
-    ["Pemasukan Lainnya", report.totalIncome],
-    ["Total Masuk", report.totalIn],
-    ["Total Keluar", report.totalOut],
-    ["Saldo Akhir", report.closingBalance],
-    ["Jumlah Transaksi Aktif", report.transactionCount],
-    [],
-    ["Tren Bulanan"],
-    ["Bulan", "Total Masuk", "Total Keluar"],
-    ...report.monthly.map((month) => [
-      month.month,
-      month.totalIn,
-      month.totalOut,
-    ]),
-    [],
-    ["Rincian per Kategori"],
-    ["Jenis", "Kategori", "Jumlah"],
-    ...report.byCategory.map((row) => [
-      cashTypeLabels[row.type],
-      row.categoryName,
-      row.total,
-    ]),
-  ];
-
-  return `\uFEFF${rows
-    .map((row) => row.map((cell) => csvCell(cell)).join(","))
-    .join("\r\n")}`;
-}
-
-const exportReportAction = secureAction({
-  kind: "read",
-  module: "keuangan",
-  action: "ekspor",
-  schema: reportSchema,
-  mapError: mapDomainError,
-  async handler({ db, orgId, groupId, input, session }) {
-    const permissions = await getSessionPermissions(session);
-    if (!permissions || !can(permissions, "keuangan", "lihat")) {
-      throw new DomainError("FORBIDDEN", "Anda tidak memiliki izin untuk tindakan ini.");
-    }
-
-    const [group] = await db
-      .select({ name: groups.name })
-      .from(groups)
-      .where(scoped(orgId).where(groups, eq(groups.id, groupId)))
-      .limit(1);
-    const report = await buildCashReport(
-      db,
-      groupScoped(orgId, groupId),
-      input,
+/**
+ * Query dan pemetaan baris dipakai bersama oleh CSV dan XLSX. Izin ekspor
+ * sudah diperiksa secureAction; izin lihat tetap diwajibkan agar rincian
+ * transaksi tidak bocor ke peran yang hanya bisa mengekspor.
+ */
+async function buildCashReportExport(
+  db: Parameters<typeof listCashExportTransactions>[0],
+  orgId: string,
+  groupId: string,
+  session: Parameters<typeof getSessionPermissions>[0],
+  input: { startDate: string; endDate: string },
+  format: CashExportFormat,
+): Promise<CashExportFile> {
+  const permissions = await getSessionPermissions(session);
+  if (!permissions || !can(permissions, "keuangan", "lihat")) {
+    throw new DomainError(
+      "FORBIDDEN",
+      "Anda tidak memiliki izin untuk tindakan ini.",
     );
+  }
+
+  const transactions = await listCashExportTransactions(
+    db,
+    groupScoped(orgId, groupId),
+    input,
+  );
+  if (transactions.length === 0) {
+    throw new DomainError(
+      "EMPTY_PERIOD",
+      "Tidak ada transaksi pada periode ini untuk diunduh.",
+    );
+  }
+
+  const rows = buildCashExportRows(transactions);
+  const filename = cashExportFilename(input.startDate, input.endDate, format);
+
+  if (format === "csv") {
+    const csv = buildCashReportCsv(rows);
     return {
-      filename: `laporan-kas-${report.startDate}-${report.endDate}.csv`,
-      csv: buildReportCsv(group?.name ?? "Kelompok", report),
+      filename,
+      mimeType: "text/csv;charset=utf-8",
+      contentBase64: Buffer.from(csv, "utf8").toString("base64"),
     };
-  },
-});
+  }
+
+  const xlsx = buildCashReportXlsx(rows);
+  return {
+    filename,
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    contentBase64: xlsx.toString("base64"),
+  };
+}
+
+function createExportReportAction(format: CashExportFormat) {
+  return secureAction({
+    kind: "read",
+    module: "keuangan",
+    action: "ekspor",
+    schema: reportSchema,
+    mapError: mapDomainError,
+    async handler({ db, orgId, groupId, input, session }) {
+      return buildCashReportExport(
+        db,
+        orgId,
+        groupId,
+        session,
+        input,
+        format,
+      );
+    },
+  });
+}
+
+const exportCsvAction = createExportReportAction("csv");
+const exportXlsxAction = createExportReportAction("xlsx");
 
 export async function createCashTransaction(input: unknown) {
   return revalidateAfterWrite(await createTransactionAction(input));
@@ -508,5 +513,9 @@ export async function archiveCashCategory(input: unknown) {
 }
 
 export async function exportCashReportCsv(input: unknown) {
-  return exportReportAction(input);
+  return exportCsvAction(input);
+}
+
+export async function exportCashReportXlsx(input: unknown) {
+  return exportXlsxAction(input);
 }

@@ -21,12 +21,14 @@ import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
 import { requireTestDatabase } from "@/test/db";
 import { createOrganizationFixture } from "@/test/organizations";
+import { parseCsv, readXlsx } from "@/test/spreadsheet";
 import {
   archiveCashCategory,
   cancelCashTransaction,
   createCashCategory,
   createCashTransaction,
   exportCashReportCsv,
+  exportCashReportXlsx,
   updateCashCategory,
 } from "./actions";
 import {
@@ -1707,6 +1709,247 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     const period = { startDate: "2026-01-01", endDate: "2026-01-31" };
     await expect(getCashReport(period)).resolves.toMatchObject(forbidden);
     await expect(exportCashReportCsv(period)).resolves.toMatchObject(forbidden);
+    await expect(exportCashReportXlsx(period)).resolves.toMatchObject(forbidden);
+  });
+
+  it("mengekspor rincian transaksi aktif yang sama ke CSV dan XLSX", async () => {
+    await clearTransactions(orgA, groupA);
+    const suffix = randomUUID().slice(0, 6);
+    const kasCategory = await createCategory(
+      tokenA,
+      `Kas Ekspor ${suffix}`,
+      "kas_rutin",
+    );
+    const incomeCategory = await createCategory(
+      tokenA,
+      `Masuk Ekspor ${suffix}`,
+      "income",
+    );
+    const expenseCategory = await createCategory(
+      tokenA,
+      `Keluar Ekspor ${suffix}`,
+      "expense",
+    );
+
+    const kasDescription = `Iuran "Maret", khusus\nbaris dua ${suffix}`;
+    const incomeDescription = `Sumbangan, "besar" ${suffix}`;
+    const expenseDescription = `=SUM(A1:A2) ${suffix}`;
+
+    readResult(
+      await createTransaction(tokenA, {
+        type: "kas_rutin",
+        categoryId: kasCategory.id,
+        residentId: residentA.id,
+        amount: 50000,
+        transactionDate: "2026-03-01",
+        periodMonth: "2026-03",
+        description: kasDescription,
+      }),
+    );
+    readResult(
+      await createTransaction(tokenA, {
+        type: "income",
+        categoryId: incomeCategory.id,
+        amount: 25000,
+        transactionDate: "2026-03-15",
+        description: incomeDescription,
+      }),
+    );
+    readResult(
+      await createTransaction(tokenA, {
+        type: "expense",
+        categoryId: expenseCategory.id,
+        amount: 12000,
+        transactionDate: "2026-03-31",
+        description: expenseDescription,
+      }),
+    );
+    const cancelled = readResult(
+      await createTransaction(tokenA, {
+        type: "income",
+        categoryId: incomeCategory.id,
+        amount: 99000,
+        transactionDate: "2026-03-10",
+        description: `Batal ${suffix}`,
+      }),
+    );
+    cookie.value = tokenA;
+    readResult(
+      await cancelCashTransaction({
+        id: cancelled.id,
+        reason: "Salah catat",
+      }),
+    );
+    readResult(
+      await createTransaction(tokenA, {
+        type: "income",
+        categoryId: incomeCategory.id,
+        amount: 77000,
+        transactionDate: "2026-04-01",
+        description: `Luar periode ${suffix}`,
+      }),
+    );
+
+    const groupBCategory = await addCategory(
+      orgA,
+      groupB,
+      "income",
+      `Masuk Ibu ${suffix}`,
+    );
+    readResult(
+      await createTransaction(tokenGroupB, {
+        type: "income",
+        categoryId: groupBCategory.id,
+        amount: 66000,
+        transactionDate: "2026-03-20",
+        description: `Kelompok lain ${suffix}`,
+      }),
+    );
+    const otherCategory = await addCategory(
+      orgB,
+      groupOther,
+      "income",
+      `Masuk RT Lain ${suffix}`,
+    );
+    readResult(
+      await createTransaction(tokenOther, {
+        type: "income",
+        categoryId: otherCategory.id,
+        amount: 55000,
+        transactionDate: "2026-03-21",
+        description: `RT lain ${suffix}`,
+      }),
+    );
+
+    cookie.value = tokenA;
+    const period = { startDate: "2026-03-01", endDate: "2026-03-31" };
+    const csvFile = readResult(await exportCashReportCsv(period));
+    const xlsxFile = readResult(await exportCashReportXlsx(period));
+
+    expect(csvFile.filename).toBe("laporan-kas-2026-03-01-2026-03-31.csv");
+    expect(csvFile.mimeType).toBe("text/csv;charset=utf-8");
+    expect(xlsxFile.filename).toBe(
+      "laporan-kas-2026-03-01-2026-03-31.xlsx",
+    );
+    expect(xlsxFile.mimeType).toBe(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+
+    const csvText = Buffer.from(csvFile.contentBase64, "base64").toString(
+      "utf8",
+    );
+    const csvRows = parseCsv(csvText);
+    const workbook = readXlsx(
+      Buffer.from(xlsxFile.contentBase64, "base64"),
+    );
+    expect(workbook.sheetName).toBe("Transaksi");
+    const xlsxRows = workbook.rows.map((row) =>
+      row.map((cell) => cell.value),
+    );
+
+    const header = [
+      "Tanggal Transaksi",
+      "Jenis",
+      "Kategori",
+      "Deskripsi",
+      "Warga",
+      "Periode Iuran",
+      "Nominal (Rp)",
+    ];
+    expect(csvRows).toEqual([
+      header,
+      [
+        "2026-03-01",
+        "Kas Rutin",
+        kasCategory.name,
+        kasDescription,
+        residentA.name,
+        "Maret 2026",
+        "50000",
+      ],
+      [
+        "2026-03-15",
+        "Pemasukan Lain",
+        incomeCategory.name,
+        incomeDescription,
+        "",
+        "",
+        "25000",
+      ],
+      [
+        "2026-03-31",
+        "Pengeluaran",
+        expenseCategory.name,
+        `'${expenseDescription}`,
+        "",
+        "",
+        "12000",
+      ],
+    ]);
+
+    expect(csvText.startsWith("\uFEFF")).toBe(true);
+    expect(xlsxRows).toEqual([
+      header,
+      [
+        "2026-03-01",
+        "Kas Rutin",
+        kasCategory.name,
+        kasDescription,
+        residentA.name,
+        "Maret 2026",
+        "50000",
+      ],
+      [
+        "2026-03-15",
+        "Pemasukan Lain",
+        incomeCategory.name,
+        incomeDescription,
+        "",
+        "",
+        "25000",
+      ],
+      [
+        "2026-03-31",
+        "Pengeluaran",
+        expenseCategory.name,
+        expenseDescription,
+        "",
+        "",
+        "12000",
+      ],
+    ]);
+    expect(workbook.rows.slice(1).map((row) => row[6].kind)).toEqual([
+      "number",
+      "number",
+      "number",
+    ]);
+    expect(
+      workbook.rows
+        .slice(1)
+        .reduce((total, row) => total + Number(row[6].value), 0),
+    ).toBe(87000);
+
+    for (const absent of [
+      "Batal",
+      "Luar periode",
+      "Kelompok lain",
+      "RT lain",
+    ]) {
+      expect(csvText).not.toContain(absent);
+      expect(xlsxRows.flat().join("\n")).not.toContain(absent);
+    }
+
+    const emptyPeriod = { startDate: "2020-01-01", endDate: "2020-01-31" };
+    await expect(exportCashReportCsv(emptyPeriod)).resolves.toMatchObject({
+      ok: false,
+      code: "EMPTY_PERIOD",
+      error: "Tidak ada transaksi pada periode ini untuk diunduh.",
+    });
+    await expect(exportCashReportXlsx(emptyPeriod)).resolves.toMatchObject({
+      ok: false,
+      code: "EMPTY_PERIOD",
+      error: "Tidak ada transaksi pada periode ini untuk diunduh.",
+    });
   });
 
   it("mencari transaksi, mendata warga aktif, nama organisasi, dan tren bulanan", async () => {
@@ -1806,9 +2049,15 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     await expect(
       exportCashReportCsv({ startDate: "2026-05-01", endDate: "2026-06-30" }),
     ).resolves.toMatchObject(forbidden);
+    await expect(
+      exportCashReportXlsx({ startDate: "2026-05-01", endDate: "2026-06-30" }),
+    ).resolves.toMatchObject(forbidden);
     cookie.value = tokenNoAccess;
     await expect(
       exportCashReportCsv({ startDate: "2026-05-01", endDate: "2026-06-30" }),
+    ).resolves.toMatchObject(forbidden);
+    await expect(
+      exportCashReportXlsx({ startDate: "2026-05-01", endDate: "2026-06-30" }),
     ).resolves.toMatchObject(forbidden);
     cookie.value = tokenA;
     const exported = readResult(
@@ -1820,14 +2069,34 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     expect(exported.filename).toBe(
       "laporan-kas-2026-05-01-2026-06-30.csv",
     );
-    expect(exported.csv.startsWith("\uFEFF")).toBe(true);
-    expect(exported.csv).toContain("Laporan Kas,Bapak-bapak");
-    expect(exported.csv).toContain("Periode,2026-05-01 s.d. 2026-06-30");
-    expect(exported.csv).toContain("2026-05,40000,40000");
-    expect(exported.csv).toContain("2026-06,10000,0");
-    expect(exported.csv).toContain(
-      `Pengeluaran,Kategori Cari ${suffix},40000`,
+    expect(exported.mimeType).toBe("text/csv;charset=utf-8");
+    const exportedCsv = Buffer.from(exported.contentBase64, "base64").toString(
+      "utf8",
     );
+    expect(exportedCsv.startsWith("\uFEFF")).toBe(true);
+    const exportedRows = parseCsv(exportedCsv);
+    expect(exportedRows[0]).toEqual([
+      "Tanggal Transaksi",
+      "Jenis",
+      "Kategori",
+      "Deskripsi",
+      "Warga",
+      "Periode Iuran",
+      "Nominal (Rp)",
+    ]);
+    expect(exportedRows.slice(1).map((row) => row[6])).toEqual([
+      "30000",
+      "5000",
+      "5000",
+      "40000",
+      "10000",
+    ]);
+    const exportedKas = exportedRows.find((row) => row[1] === "Kas Rutin");
+    expect(exportedKas?.slice(4, 6)).toEqual([residentA.name, "Mei 2026"]);
+    const exportedIncome = exportedRows.find(
+      (row) => row[1] === "Pemasukan Lain",
+    );
+    expect(exportedIncome?.slice(4, 6)).toEqual(["", ""]);
 
     const activeA = readResult(await listActiveResidents({}));
     expect(activeA.map((row) => row.id)).toContain(residentA.id);

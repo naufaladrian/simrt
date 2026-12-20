@@ -16,6 +16,7 @@ import { getDb, type Database, type DbTransaction } from "@/db";
 import { cashCategories, cashTransactions, groups, organizations, residents, users } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import { groupScoped, scoped } from "@/lib/scope";
+import type { CashExportTransaction } from "./export";
 import type { CashCategoryMetadata, CashTransactionType } from "./schema";
 import { buildCashTracking } from "./tracking";
 import {
@@ -26,7 +27,7 @@ import {
   transactionListSchema,
 } from "./validators";
 
-type QueryExecutor = Database | DbTransaction;
+export type QueryExecutor = Database | DbTransaction;
 
 const creator = alias(users, "cash_creator");
 const canceller = alias(users, "cash_canceller");
@@ -753,6 +754,48 @@ const getReportAction = secureAction({
     return buildCashReport(db, groupScoped(orgId, groupId), input);
   },
 });
+
+/**
+ * Rincian transaksi aktif untuk ekspor laporan. Rentang tanggal transaksi
+ * inklusif pada kedua batas; urutan tanggal naik dengan tie-breaker tetap.
+ */
+export async function listCashExportTransactions(
+  db: QueryExecutor,
+  scope: ReturnType<typeof groupScoped>,
+  input: { startDate: string; endDate: string },
+): Promise<CashExportTransaction[]> {
+  const rows = await db
+    .select({
+      transactionDate: cashTransactions.transactionDate,
+      type: cashTransactions.type,
+      categoryName: cashCategories.name,
+      description: cashTransactions.description,
+      residentName: residents.name,
+      periodMonth: cashTransactions.periodMonth,
+      amount: cashTransactions.amount,
+    })
+    .from(cashTransactions)
+    .innerJoin(
+      cashCategories,
+      eq(cashCategories.id, cashTransactions.categoryId),
+    )
+    .leftJoin(residents, eq(residents.id, cashTransactions.residentId))
+    .where(
+      scope.where(
+        cashTransactions,
+        isNull(cashTransactions.cancelledAt),
+        gte(cashTransactions.transactionDate, input.startDate),
+        lte(cashTransactions.transactionDate, input.endDate),
+      ),
+    )
+    .orderBy(
+      asc(cashTransactions.transactionDate),
+      asc(cashTransactions.createdAt),
+      asc(cashTransactions.id),
+    );
+
+  return rows;
+}
 
 export async function listTransactions(input: unknown) {
   "use server";
