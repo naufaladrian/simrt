@@ -1,3 +1,4 @@
+import { LeafIcon } from "@/components/layout/icons";
 import { formatDateShort } from "@/lib/format";
 import type { PublicGroupStructure } from "../queries";
 import { PublicStructureSnapshotView } from "./public-structure-chart";
@@ -16,57 +17,55 @@ export function PublicStructureSection({
   return (
     <section
       aria-labelledby="judul-struktur-pengurus"
-      className="mt-12 sm:mt-16"
+      className="mt-12 sm:mt-20"
     >
-      <div className="border-b border-neutral-200 pb-5">
-        <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-700">
-          <span aria-hidden="true" className="h-px w-5 bg-brand-600" />
+      <div className="mb-7 max-w-2xl">
+        <p className="mb-3 inline-flex items-center gap-2 rounded-full bg-brand-100 px-3 py-1 text-sm font-semibold text-brand-700">
+          <LeafIcon className="h-4 w-4 text-brand-600" />
           Organisasi RT
         </p>
         <h2
           id="judul-struktur-pengurus"
-          className="mt-2 text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl"
+          className="text-[clamp(1.6rem,4vw,2.25rem)] font-bold leading-tight tracking-tight text-brand-900"
         >
           Struktur Pengurus
         </h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-neutral-600">
+        <p className="mt-2 text-[15px] leading-7 text-neutral-600">
           Susunan pengurus yang telah dipublikasikan pengurus RT.
         </p>
       </div>
 
-      <div className="mt-6 space-y-5">
+      <div className="space-y-5">
         {groups.map((group) => (
           <article
             key={group.groupType}
             aria-labelledby={`judul-struktur-${group.groupType}`}
-            className="overflow-hidden rounded-lg border border-neutral-200 bg-white"
+            className="rounded-[2rem] border border-brand-200 bg-brand-50 p-5 sm:p-8"
           >
-            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-neutral-200 px-5 py-4 sm:px-6">
-              <div>
-                <h3
-                  id={`judul-struktur-${group.groupType}`}
-                  className="text-lg font-bold tracking-tight text-neutral-900"
-                >
-                  {group.groupLabel}
-                </h3>
-                <p className="mt-0.5 text-sm text-neutral-600">
+            <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b-2 border-dotted border-brand-200 pb-4">
+              <h3
+                id={`judul-struktur-${group.groupType}`}
+                className="text-xl font-bold tracking-tight text-brand-900 sm:text-2xl"
+              >
+                {group.groupLabel}
+              </h3>
+              <div className="text-sm text-neutral-600 sm:text-right">
+                <p className="font-bold text-brand-700">
                   {group.period.name}
                 </p>
+                <p className="mt-0.5 text-xs tabular-nums">
+                  {formatDateShort(group.period.startDate)} –{" "}
+                  {formatDateShort(group.period.endDate)}
+                </p>
               </div>
-              <p className="text-xs tabular-nums text-neutral-500">
-                {formatDateShort(group.period.startDate)} –{" "}
-                {formatDateShort(group.period.endDate)}
-              </p>
             </div>
 
-            <div className="bg-neutral-50/60 p-4 sm:p-6">
-              <PublicStructureSnapshotView
-                snapshot={{
-                  period: group.period,
-                  positions: group.positions,
-                }}
-              />
-            </div>
+            <PublicStructureSnapshotView
+              snapshot={{
+                period: group.period,
+                positions: group.positions,
+              }}
+            />
           </article>
         ))}
       </div>

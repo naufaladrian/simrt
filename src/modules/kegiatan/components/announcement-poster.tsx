@@ -1,3 +1,4 @@
+import { LeafIcon } from "@/components/layout/icons";
 import { cn } from "@/components/ui/cn";
 import { formatActivitySchedule } from "../time";
 
@@ -48,46 +49,48 @@ export function AnnouncementPoster({
   return (
     <article
       className={cn(
-        "overflow-hidden rounded-lg border border-t-2 border-neutral-200 border-t-brand-700 bg-white",
+        "relative flex min-h-[27rem] w-full max-w-sm flex-col justify-between overflow-hidden rounded-[1.5rem_1.5rem_5rem_1.5rem] p-6 text-center text-brand-50 shadow-lg shadow-brand-900/30 sm:p-7",
         className,
       )}
+      style={{
+        backgroundImage:
+          "linear-gradient(165deg, var(--color-brand-700), var(--color-brand-900))",
+      }}
     >
-      <div className="flex items-start justify-between gap-4 px-5 pt-5 sm:px-6">
-        <div className="min-w-0">
-          <p className="text-sm font-bold leading-tight tracking-tight text-neutral-900 wrap-anywhere">
-            {organization.name}
-          </p>
-          <p className="mt-0.5 text-xs text-neutral-500">
-            RT {organization.rt} / RW {organization.rw}
-          </p>
-        </div>
-        <p className="shrink-0 text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-700">
-          {groupLabel}
+      <LeafIcon
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-8 -right-10 h-44 w-44 -rotate-[20deg] text-brand-400/20"
+      />
+
+      <div className="relative">
+        <p className="text-xl font-bold leading-tight tracking-tight text-white wrap-anywhere">
+          {organization.name}
+        </p>
+        <p className="mt-0.5 text-sm text-brand-200">
+          RT {organization.rt} / RW {organization.rw}
         </p>
       </div>
 
-      <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-700">
-          Pengumuman
-        </p>
-
-        <h3 className="mt-2 text-xl font-bold leading-snug tracking-tight text-neutral-900 wrap-anywhere">
+      <div className="relative py-6">
+        <p className="text-sm font-semibold text-brand-200">{groupLabel}</p>
+        <p className="mt-1 text-base font-bold text-brand-100">Pengumuman</p>
+        <h3 className="mt-1 text-4xl font-bold leading-[1.05] tracking-tight text-white wrap-anywhere">
           {title}
         </h3>
-
-        <div className="mt-4 space-y-1.5 border-t border-neutral-200 pt-4 text-sm">
-          <p className="font-semibold text-neutral-900">
-            {formatActivitySchedule(startsAt, endsAt)}
-          </p>
-          <p className="text-neutral-600 wrap-anywhere">Lokasi: {location}</p>
-        </div>
-
-        <p className="mt-4 text-[15px] leading-7 text-neutral-700 whitespace-pre-line wrap-anywhere">
+        <p className="mt-4 font-medium text-brand-50 wrap-anywhere">
+          {formatActivitySchedule(startsAt, endsAt)}
+        </p>
+        <p className="mt-4 border-t border-brand-200/25 pt-4 text-[15px] font-semibold leading-7 text-brand-100 whitespace-pre-line wrap-anywhere">
           {description}
         </p>
+      </div>
 
+      <div className="relative">
+        <p className="rounded-full bg-white/10 px-4 py-2 text-sm text-brand-50 wrap-anywhere">
+          Lokasi: {location}
+        </p>
         {organizationLocation ? (
-          <p className="mt-5 border-t border-neutral-100 pt-3 text-xs text-neutral-500">
+          <p className="mt-2 text-xs text-brand-200">
             {organizationLocation}
           </p>
         ) : null}

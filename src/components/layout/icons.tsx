@@ -168,3 +168,25 @@ export function ShieldCheckIcon(props: IconProps) {
     </IconBase>
   );
 }
+
+export function LeafIcon(props: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      {...props}
+    >
+      <path d="M20 3C10 3 4 9 4 17c0 1.2.2 2.3.6 3.4C6 15 10 11 15 9c-4 3-7 7-8.4 12.4.9.4 2 .6 3.4.6 8 0 10.4-8 10.4-19z" />
+    </svg>
+  );
+}
+
+export function MapPinIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 21s7-6.1 7-11.5A7 7 0 0 0 5 9.5C5 14.9 12 21 12 21Z" />
+      <circle cx="12" cy="9.5" r="2.5" />
+    </IconBase>
+  );
+}
