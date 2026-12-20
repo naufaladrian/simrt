@@ -251,7 +251,7 @@ export function PublicStructureSnapshotView({
 }) {
   if (snapshot.positions.length === 0) {
     return (
-      <p className="rounded-[1.5rem] border-2 border-dashed border-brand-200 bg-neutral-50 p-4 text-sm text-neutral-600">
+        <p className="rounded-[1.5rem] border-2 border-dashed border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-600">
         Belum ada jabatan pada periode ini.
       </p>
     );

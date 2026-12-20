@@ -39,7 +39,7 @@ export function PublicAnnouncements({
         </p>
         <h2
           id="judul-pengumuman-warga"
-          className="text-[clamp(1.6rem,4vw,2.25rem)] font-bold leading-tight tracking-tight text-brand-900"
+          className="text-[clamp(1.8rem,5vw,2.6rem)] font-bold leading-tight tracking-[-0.025em] text-brand-900"
         >
           Pengumuman Warga
         </h2>
@@ -49,7 +49,7 @@ export function PublicAnnouncements({
       </div>
 
       {slots.length === 0 ? (
-        <div className="flex max-w-sm flex-col items-center justify-center gap-3 rounded-[1.5rem_1.5rem_5rem_1.5rem] border-2 border-dashed border-brand-200 bg-brand-50 px-6 py-10 text-center text-sm text-neutral-600">
+        <div className="flex max-w-sm flex-col items-center justify-center gap-3 rounded-[1.5rem_1.5rem_5rem_1.5rem] border-2 border-dashed border-neutral-300 bg-neutral-100 px-6 py-10 text-center text-sm text-neutral-600">
           <LeafIcon className="h-8 w-8 text-brand-400" />
           <p>Belum ada pengumuman kegiatan.</p>
         </div>

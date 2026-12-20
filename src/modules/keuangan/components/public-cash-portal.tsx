@@ -36,9 +36,8 @@ function summarizeGroups(groups: PublicGroupCash[]) {
       balance: total.balance + group.balance,
       income: total.income + group.totalIncome,
       expense: total.expense + group.totalExpense,
-      transactions: total.transactions + group.transactionCount,
     }),
-    { balance: 0, income: 0, expense: 0, transactions: 0 },
+    { balance: 0, income: 0, expense: 0 },
   );
 }
 
@@ -63,7 +62,7 @@ function PublicShell({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-neutral-50">
+    <div className="public-portal flex min-h-dvh flex-col bg-neutral-50">
       <a href="#konten-utama" className="skip-link">
         Lewati ke konten utama
       </a>
@@ -97,14 +96,14 @@ function PublicShell({
         id="konten-utama"
         tabIndex={-1}
         className={cn(
-          "mx-auto w-full max-w-[1080px] flex-1 scroll-mt-16 px-4 sm:px-6",
+          "mx-auto w-full max-w-[1080px] flex-1 scroll-mt-16 px-5 sm:px-6",
           hero ? "pb-4" : "py-10",
         )}
       >
         {children}
       </main>
 
-      <footer className="mt-16 rounded-t-[2.5rem] bg-brand-900 px-4 py-10 text-center text-brand-100 print:hidden sm:mt-24 sm:rounded-t-[3.5rem] sm:py-12">
+      <footer className="mt-16 rounded-t-[2.5rem] bg-brand-900 px-5 py-10 text-center text-brand-100 print:hidden sm:mt-24 sm:rounded-t-[3.5rem] sm:py-12">
         <p className="text-lg font-bold tracking-tight text-white sm:text-xl">
           {footerTitle}
         </p>
@@ -169,7 +168,7 @@ function Masthead({
         className="pointer-events-none absolute -bottom-10 -left-12 h-48 w-48 -rotate-[70deg] text-brand-500/10"
       />
 
-      <div className="relative mx-auto w-full max-w-[1080px] px-4 pb-10 pt-8 sm:px-6 sm:pb-12 sm:pt-12">
+      <div className="relative mx-auto w-full max-w-[1080px] px-5 pb-10 pt-10 sm:px-6 sm:pb-14 sm:pt-14">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <p className="inline-flex items-center gap-2 text-sm font-semibold text-brand-200">
             <LeafIcon className="h-4 w-4 text-brand-400" />
@@ -183,11 +182,11 @@ function Masthead({
           </Link>
         </div>
 
-        <div className="mt-4 grid gap-10 lg:grid-cols-[1.05fr_1fr] lg:items-end">
+        <div className="mt-5 grid gap-10 lg:grid-cols-[1.05fr_1fr] lg:items-end">
           <div>
             <h1
               id="judul-rt"
-              className="text-[clamp(2.25rem,6.5vw,4.25rem)] font-bold leading-[1.05] tracking-tight text-white wrap-anywhere"
+              className="text-[clamp(3rem,7vw,5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-white wrap-anywhere"
             >
               {organization.name}
             </h1>
@@ -199,14 +198,14 @@ function Masthead({
             ) : null}
           </div>
 
-          <dl className="overflow-hidden rounded-[1.75rem] border border-brand-200/25 bg-white/[0.07] backdrop-blur-[2px]">
+          <dl className="overflow-hidden rounded-[1.75rem] border border-brand-200/25 bg-white/[0.08] backdrop-blur-[4px]">
             <div className="border-b border-brand-200/20 px-5 py-5 sm:px-6">
               <dt className="text-sm text-brand-200">Saldo kas</dt>
               <dd className="mt-1 text-[clamp(2rem,6vw,3rem)] font-bold leading-none tracking-tight text-brand-100 tabular-nums">
                 {formatRupiah(summary.balance)}
               </dd>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2">
               <div className="px-5 py-4 sm:px-6">
                 <dt className="text-xs text-brand-200 sm:text-sm">Pemasukan</dt>
                 <dd className="mt-1 text-base font-bold text-white tabular-nums sm:text-xl">
@@ -219,14 +218,6 @@ function Masthead({
                 </dt>
                 <dd className="mt-1 text-base font-bold text-white tabular-nums sm:text-xl">
                   {formatRupiah(summary.expense)}
-                </dd>
-              </div>
-              <div className="col-span-2 border-t border-brand-200/20 px-5 py-4 sm:col-span-1 sm:border-l sm:border-t-0 sm:px-6">
-                <dt className="text-xs text-brand-200 sm:text-sm">
-                  Transaksi aktif
-                </dt>
-                <dd className="mt-1 text-base font-bold text-white tabular-nums sm:text-xl">
-                  {summary.transactions}
                 </dd>
               </div>
             </div>
@@ -266,7 +257,7 @@ function MonthlyFlowChart({ group }: { group: PublicGroupCash }) {
         </span>
       </div>
 
-      <div className="rounded-[1.2rem] border border-brand-200 bg-neutral-50 px-2 pb-2 pt-4">
+      <div className="rounded-[1.2rem] border border-neutral-300 bg-neutral-50 px-2 pb-2 pt-4">
         <div className="grid grid-cols-12 gap-0.5" aria-hidden="true">
           {months.map((month) => (
             <div
@@ -300,7 +291,7 @@ function MonthlyFlowChart({ group }: { group: PublicGroupCash }) {
 
 function PublicCashCard({ group }: { group: PublicGroupCash }) {
   return (
-    <article className="overflow-hidden rounded-[2rem] border border-brand-200 bg-brand-50 p-5 tabular-nums sm:p-8">
+    <article className="overflow-hidden rounded-[2rem] border border-neutral-300 bg-neutral-100 p-5 tabular-nums sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-xl font-bold tracking-tight text-brand-900 sm:text-2xl">
           Kas {group.groupName}
@@ -325,7 +316,7 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
       </div>
 
       <dl className="mt-6 grid grid-cols-2 gap-3">
-        <div className="rounded-[1.1rem] border border-brand-200 bg-neutral-50 px-4 py-3">
+        <div className="rounded-[1.1rem] border border-neutral-300 bg-neutral-50 px-4 py-3">
           <dt className="flex items-center gap-2 text-xs text-neutral-600 sm:text-sm">
             <span
               aria-hidden="true"
@@ -337,7 +328,7 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
             {formatRupiah(group.totalIncome)}
           </dd>
         </div>
-        <div className="rounded-[1.1rem] border border-brand-200 bg-neutral-50 px-4 py-3">
+        <div className="rounded-[1.1rem] border border-neutral-300 bg-neutral-50 px-4 py-3">
           <dt className="flex items-center gap-2 text-xs text-neutral-600 sm:text-sm">
             <span
               aria-hidden="true"
@@ -374,7 +365,7 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
           Lihat tabel per bulan
         </summary>
 
-        <div className="mt-2 overflow-x-auto rounded-[1.2rem] border border-brand-200 bg-neutral-50">
+        <div className="mt-2 overflow-x-auto rounded-[1.2rem] border border-neutral-300 bg-neutral-50">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">
               Rekap pemasukan dan pengeluaran bulanan kas {group.groupName} 12
@@ -544,13 +535,13 @@ export function PublicPortal({
       <section
         id="kas"
         aria-labelledby="judul-transparansi-kas"
-        className="mt-12 scroll-mt-8 sm:mt-20"
+        className="mt-14 scroll-mt-8 sm:mt-20"
       >
         <div className="mb-7 max-w-2xl">
           <SectionTag>Keuangan Terbuka</SectionTag>
           <h2
             id="judul-transparansi-kas"
-            className="text-[clamp(1.6rem,4vw,2.25rem)] font-bold leading-tight tracking-tight text-brand-900"
+            className="text-[clamp(1.8rem,5vw,2.6rem)] font-bold leading-tight tracking-[-0.025em] text-brand-900"
           >
             Transparansi Kas
           </h2>

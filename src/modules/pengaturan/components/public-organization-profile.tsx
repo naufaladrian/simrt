@@ -43,13 +43,13 @@ export function PublicOrganizationProfile({
             <SectionTag>Tentang Kami</SectionTag>
             <h2
               id="judul-profil-rt"
-              className="text-[clamp(1.6rem,4vw,2.25rem)] font-bold leading-tight tracking-tight text-brand-900"
+              className="text-[clamp(1.8rem,5vw,2.6rem)] font-bold leading-tight tracking-[-0.025em] text-brand-900"
             >
               Profil RT
             </h2>
           </div>
 
-          <div className="max-w-3xl rounded-[1.75rem] border border-brand-200 bg-brand-50 p-5 sm:p-8">
+          <div className="max-w-3xl rounded-[1.75rem] border border-neutral-300 bg-neutral-100 p-5 sm:p-8">
             {descriptionParagraphs.length > 0 ? (
               <div className="space-y-3 text-[15px] leading-7 text-neutral-700 sm:text-base">
                 {descriptionParagraphs.map((paragraph, index) => (
@@ -84,7 +84,7 @@ export function PublicOrganizationProfile({
             <SectionTag>Kesepakatan Warga</SectionTag>
             <h2
               id="judul-tata-tertib"
-              className="text-[clamp(1.6rem,4vw,2.25rem)] font-bold leading-tight tracking-tight text-brand-900"
+              className="text-[clamp(1.8rem,5vw,2.6rem)] font-bold leading-tight tracking-[-0.025em] text-brand-900"
             >
               Tata Tertib
             </h2>
@@ -99,13 +99,13 @@ export function PublicOrganizationProfile({
             {rulesParagraphs.map((paragraph, index) => (
               <li
                 key={`${index}-${paragraph.slice(0, 24)}`}
-                className="relative rounded-[1.5rem] rounded-bl-[0.5rem] border border-brand-200 bg-brand-50 py-5 pl-[4.4rem] pr-5 text-[15px] leading-7 text-neutral-700 sm:pl-20 sm:pr-7 sm:text-base"
+                className="relative rounded-[1.5rem] rounded-bl-[0.5rem] border border-neutral-300 bg-neutral-100 py-5 pl-[4.4rem] pr-5 text-[15px] leading-7 text-neutral-700 sm:pl-20 sm:pr-7 sm:text-base"
               >
                 <span
                   aria-hidden="true"
                   className="absolute left-4 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-[60%_40%_55%_45%/45%_55%_45%_55%] bg-brand-700 text-white sm:left-5 sm:h-10 sm:w-10"
                 >
-                  <LeafIcon className="h-4 w-4" />
+                  {index + 1}
                 </span>
                 <p>{paragraph}</p>
               </li>

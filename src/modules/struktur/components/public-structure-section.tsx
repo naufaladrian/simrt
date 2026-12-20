@@ -26,7 +26,7 @@ export function PublicStructureSection({
         </p>
         <h2
           id="judul-struktur-pengurus"
-          className="text-[clamp(1.6rem,4vw,2.25rem)] font-bold leading-tight tracking-tight text-brand-900"
+          className="text-[clamp(1.8rem,5vw,2.6rem)] font-bold leading-tight tracking-[-0.025em] text-brand-900"
         >
           Struktur Pengurus
         </h2>
@@ -40,7 +40,7 @@ export function PublicStructureSection({
           <article
             key={group.groupType}
             aria-labelledby={`judul-struktur-${group.groupType}`}
-            className="rounded-[2rem] border border-brand-200 bg-brand-50 p-5 sm:p-8"
+            className="rounded-[2rem] border border-neutral-300 bg-neutral-100 p-5 sm:p-8"
           >
             <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b-2 border-dotted border-brand-200 pb-4">
               <h3

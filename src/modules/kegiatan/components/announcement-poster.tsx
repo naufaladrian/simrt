@@ -49,7 +49,7 @@ export function AnnouncementPoster({
   return (
     <article
       className={cn(
-        "relative flex min-h-[27rem] w-full max-w-sm flex-col justify-between overflow-hidden rounded-[1.5rem_1.5rem_5rem_1.5rem] p-6 text-center text-brand-50 shadow-lg shadow-brand-900/30 sm:p-7",
+        "relative flex min-h-[27rem] w-full flex-col justify-between overflow-hidden rounded-[1.5rem_1.5rem_5rem_1.5rem] p-6 text-center text-brand-50 shadow-lg shadow-brand-900/30 sm:max-w-[calc(50%-0.75rem)] sm:p-7",
         className,
       )}
       style={{
