@@ -13,6 +13,7 @@ import { XIcon } from "@/components/layout/icons";
 
 export type ModalProps = {
   open: boolean;
+  dismissible?: boolean;
   onClose: () => void;
   title: string;
   description?: string;
@@ -42,6 +43,7 @@ function unlockBodyScroll() {
 
 export function Modal({
   open,
+  dismissible = true,
   onClose,
   title,
   description,
@@ -78,7 +80,7 @@ export function Modal({
   }
 
   function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
-    if (event.target === event.currentTarget) onClose();
+    if (dismissible && event.target === event.currentTarget) onClose();
   }
 
   return (
@@ -86,6 +88,7 @@ export function Modal({
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
+      onCancel={(event) => { if (!dismissible) event.preventDefault(); }}
       onClose={handleClose}
       onClick={handleBackdropClick}
       className={cn(
@@ -113,6 +116,7 @@ export function Modal({
           </div>
           <button
             type="button"
+            disabled={!dismissible}
             onClick={onClose}
             aria-label="Tutup"
             className="-mr-2 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { useEffect, useRef, useId, useState, useTransition } from "react";
 
 import { WalletIcon } from "@/components/layout/icons";
 import { cn } from "@/components/ui/cn";
@@ -9,14 +9,17 @@ import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import { formatMonthYear, formatRupiah } from "@/lib/format";
 import type { CashCategory } from "../queries";
-import type { CashTracking, TrackingCell, TrackingRow } from "../tracking";
+import { trackingCell, type CompactTracking, type TrackingCell } from "../tracking";
+import { PAGE_SIZE } from "@/lib/pagination";
+import { usePayment } from "./payment-provider";
 import { keuanganHref } from "./cash-links";
 import { CheckIcon, SearchIcon, WarningIcon } from "./icons";
 
+type TrackingRow = CompactTracking["rows"][number];
 type StatusFilter = "all" | "paid" | "unpaid";
 
 const cellBase =
-  "inline-flex h-8 w-8 items-center justify-center rounded-sm border transition";
+  "inline-flex h-11 w-11 items-center justify-center rounded-sm border transition";
 
 export function CashTracking({
   tracking,
@@ -25,7 +28,7 @@ export function CashTracking({
   categories,
   filters,
 }: {
-  tracking: CashTracking;
+  tracking: CompactTracking;
   today: string;
   canAdd: boolean;
   categories: CashCategory[];
@@ -35,6 +38,11 @@ export function CashTracking({
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [page, setPage] = useState(1);
+  const { payment, setPayment } = usePayment();
+  const paidMark = useRef<HTMLSpanElement>(null);
+  const target = payment && payment.categoryId === filters.kategori &&
+    payment.month.startsWith(`${tracking.year}-`) ? payment : null;
   const yearId = useId();
   const categoryId = useId();
 
@@ -57,6 +65,32 @@ export function CashTracking({
     }
     return true;
   });
+
+  // Setelah melunasi tunggakan terakhir, warga mungkin keluar dari filter.
+  if (target && !target.marked) {
+    const index = filteredRows.findIndex((row) => row.residentId === target.residentId);
+    if (index < 0) {
+      if (query) setQuery("");
+      if (statusFilter !== "all") setStatusFilter("all");
+    } else {
+      const targetPage = Math.floor(index / PAGE_SIZE) + 1;
+      if (page !== targetPage) setPage(targetPage);
+    }
+  }
+
+  const pages = Math.ceil(filteredRows.length / PAGE_SIZE);
+  const currentPage = Math.min(page, pages || 1);
+  const visibleRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  useEffect(() => {
+    const mark = paidMark.current;
+    if (!target || target.marked || !mark) return;
+    // Centang ini hanya dirender dari rekap server yang sudah diperbarui.
+    mark.scrollIntoView({ block: "nearest", inline: "center" });
+    const frame = requestAnimationFrame(() => {
+      if (mark.isConnected) setPayment({ ...target, marked: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target, tracking, setPayment]);
 
   const hrefState = {
     tab: "kas" as const,
@@ -86,6 +120,7 @@ export function CashTracking({
       return (
         <span
           className={cn(cellBase, "border-success-bg bg-success-bg text-success")}
+          ref={target?.residentId === row.residentId && target.month === cell.month ? paidMark : undefined}
           title={titlePaid}
         >
           <CheckIcon className="size-4" />
@@ -197,7 +232,7 @@ export function CashTracking({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <label
               htmlFor={categoryId}
               className="text-sm font-semibold text-neutral-700"
@@ -220,7 +255,7 @@ export function CashTracking({
                 });
               }}
               disabled={pending}
-              className="min-h-11 max-w-52 rounded-md border border-neutral-300 bg-white px-3 text-sm disabled:opacity-60"
+              className="min-h-11 min-w-0 max-w-52 rounded-md border border-neutral-300 bg-white px-3 text-sm disabled:opacity-60"
               aria-label="Filter kategori kas rutin"
             >
               {categories.map((category) => (
@@ -303,14 +338,14 @@ export function CashTracking({
           <input
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => { setQuery(event.target.value); setPage(1); }}
             placeholder="Cari nama atau alamat warga"
             aria-label="Cari nama atau alamat warga"
             className="min-h-11 w-full rounded-md border border-neutral-300 bg-white pr-3 pl-11 text-sm"
           />
         </div>
         <div
-          className="grid shrink-0 grid-cols-3 gap-1 rounded-sm bg-neutral-100 p-1 sm:w-96"
+          className="grid min-w-0 shrink-0 grid-cols-3 gap-1 rounded-sm bg-neutral-100 p-1 sm:w-96"
           role="group"
           aria-label="Filter status bayar warga"
         >
@@ -324,10 +359,10 @@ export function CashTracking({
             <button
               key={value}
               type="button"
-              onClick={() => setStatusFilter(value)}
+              onClick={() => { setStatusFilter(value); setPage(1); }}
               aria-pressed={statusFilter === value}
               className={cn(
-                "min-h-11 rounded-sm px-2 text-xs font-semibold transition-colors",
+                "min-h-11 min-w-0 rounded-sm px-1 text-xs wrap-anywhere font-semibold transition-colors",
                 statusFilter === value
                   ? "bg-white text-brand-700 shadow-sm"
                   : "text-neutral-600 hover:text-neutral-900",
@@ -385,7 +420,7 @@ export function CashTracking({
                 </td>
               </tr>
             ) : (
-              filteredRows.map((row) => (
+              visibleRows.map((row) => (
                 <tr key={row.residentId} className="group">
                   <th
                     scope="row"
@@ -408,9 +443,9 @@ export function CashTracking({
                       </div>
                     </div>
                   </th>
-                  {row.cells.map((cell) => (
-                    <td key={cell.month} className="px-1 py-3 text-center">
-                      {renderCell(row, cell)}
+                  {tracking.months.map((month, index) => (
+                    <td key={month.key} className="px-1 py-3 text-center">
+                      {renderCell(row, trackingCell(month, row.payments[index], tracking.startMonth, today.slice(0, 7)))}
                     </td>
                   ))}
                   <td className="py-3 pr-1 pl-3 text-right">
@@ -445,6 +480,16 @@ export function CashTracking({
           </tbody>
         </table>
       </div>
+
+      {pages > 1 && (
+        <nav aria-label="Halaman rekap kas rutin" className="flex flex-wrap items-center justify-center gap-2 text-sm print:hidden">
+          <button type="button" className="min-h-11 px-2 font-semibold text-brand-700 disabled:text-neutral-500"
+            disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</button>
+          <span aria-live="polite">{currentPage} dari {pages}</span>
+          <button type="button" className="min-h-11 px-2 font-semibold text-brand-700 disabled:text-neutral-500"
+            disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Berikutnya</button>
+        </nav>
+      )}
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-neutral-100 pt-4 text-xs text-neutral-600">
         <span className="inline-flex items-center gap-1.5">

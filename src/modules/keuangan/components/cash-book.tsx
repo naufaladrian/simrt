@@ -26,7 +26,7 @@ import type {
   CashTransaction,
 } from "../queries";
 import type { CashTransactionType } from "../schema";
-import type { CashTracking as CashTrackingData } from "../tracking";
+import type { CompactTracking as CashTrackingData } from "../tracking";
 import { CashTracking } from "./cash-tracking";
 import { keuanganHref, type KeuanganTab } from "./cash-links";
 import { PlusIcon, SearchIcon } from "./icons";
@@ -294,6 +294,7 @@ export function CashBook({
               </p>
             ) : tracking && trackingCategory ? (
               <CashTracking
+                key={`${trackingCategory.id}-${tracking.year}`}
                 tracking={tracking}
                 today={today}
                 canAdd={canAdd && trackingCategory.archivedAt == null}

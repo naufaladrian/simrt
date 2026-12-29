@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  useEffect,
   useId,
   useState,
   useTransition,
@@ -23,6 +24,8 @@ import { cashTypeLabels } from "../labels";
 import type { CashCategory, CashTransaction, ResidentOption } from "../queries";
 import type { CashTransactionType } from "../schema";
 import { cancelCashTransaction, createCashTransaction } from "../actions";
+import { usePayment } from "./payment-provider";
+import { CheckIcon } from "./icons";
 import { keuanganHref } from "./cash-links";
 
 type Mode = "detail" | "create" | "cancel";
@@ -34,6 +37,8 @@ const fieldClass =
 const footerClass = "mt-5 flex flex-wrap justify-end gap-2";
 
 export function TransactionDialog({
+  trackingCategoryId,
+  trackingYear,
   initialMode,
   transaction,
   categories,
@@ -47,6 +52,8 @@ export function TransactionDialog({
   canCreate,
   canCancel,
 }: {
+  trackingCategoryId?: string;
+  trackingYear?: number;
   initialMode: Mode;
   transaction: CashTransaction | null;
   categories: CashCategory[];
@@ -68,6 +75,18 @@ export function TransactionDialog({
 }) {
   const router = useRouter();
   const { toast } = useToast();
+  const { payment, setPayment } = usePayment();
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!payment) return;
+    if (payment.marked) {
+      toast({ title: "Kas rutin sudah terbayar.", tone: "success" });
+      router.replace(payment.closeHref, { scroll: false });
+      return;
+    }
+    const timeout = setTimeout(() => setDelayed(true), 8000);
+    return () => clearTimeout(timeout);
+  }, [payment, router, toast]);
   const formId = useId();
   const initialType = transaction?.type ?? defaultType;
   const initialActiveCategories = categories.filter(
@@ -116,7 +135,7 @@ export function TransactionDialog({
 
   function close() {
     setOpen(false);
-    router.replace(closeHref, { scroll: false });
+    router.replace(payment?.closeHref ?? closeHref, { scroll: false });
   }
 
   function changeMode(nextMode: Mode) {
@@ -141,7 +160,7 @@ export function TransactionDialog({
 
   function submitCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !canCreate) return;
+    if (pending || payment || !canCreate) return;
 
     const form = new FormData(event.currentTarget);
     const fields = {
@@ -163,6 +182,21 @@ export function TransactionDialog({
         if (!result.ok) {
           setError(result.error);
           setFieldErrors(result.fieldErrors ?? {});
+          return;
+        }
+        if (type === "kas_rutin") {
+          const tahun = periodMonth.slice(0, 4);
+          const sameView = trackingCategoryId === categoryId && trackingYear === Number(tahun);
+          const destination = { tab: "kas" as const, kategori: categoryId, tahun };
+          setPayment({
+            categoryId,
+            residentId,
+            month: periodMonth,
+            closeHref: sameView ? closeHref : keuanganHref(destination),
+          });
+          if (!sameView) {
+            router.replace(keuanganHref({ ...destination, aksi: "tambah", jenis: "kas_rutin" }), { scroll: false });
+          }
           return;
         }
         toast({ title: "Transaksi berhasil dicatat.", tone: "success" });
@@ -233,6 +267,7 @@ export function TransactionDialog({
   return (
     <Modal
       open={open}
+      dismissible={!(showCreate && type === "kas_rutin" && pending) && (!payment || delayed)}
       onClose={close}
       title={
         showDetail
@@ -387,7 +422,23 @@ export function TransactionDialog({
         </form>
       )}
 
-      {showCreate && (
+      {showCreate && payment && (
+        <div role="status" className="space-y-3 text-sm">
+          {payment.marked ? (
+            <p className="flex items-center gap-2 font-semibold text-success">
+              <CheckIcon className="size-5" /> Terbayar · {formatMonthYear(payment.month)}
+            </p>
+          ) : delayed ? (
+            <>
+              <p>Pembayaran sudah tersimpan. Tanda terbayar belum muncul. Jangan catat ulang.</p>
+              <Button variant="secondary" onClick={() => router.refresh()}>Muat ulang rekap</Button>
+            </>
+          ) : (
+            <p>Pembayaran tersimpan. Memperbarui tanda terbayar…</p>
+          )}
+        </div>
+      )}
+      {showCreate && !payment && (
         <form key="create" onSubmit={submitCreate} aria-busy={pending}>
           <fieldset disabled={pending} className="space-y-4">
             <p className="rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-700">

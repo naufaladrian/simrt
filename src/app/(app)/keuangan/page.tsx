@@ -10,6 +10,7 @@ import { UrlModalReady } from "@/components/ui/url-modal-feedback";
 import { can, getSessionPermissions } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
 import { getSessionGroupName } from "@/modules/auth/queries";
+import { PaymentProvider } from "@/modules/keuangan/components/payment-provider";
 import { CashBook } from "@/modules/keuangan/components/cash-book";
 import {
   keuanganHref,
@@ -29,7 +30,7 @@ import {
   listTransactionPage,
 } from "@/modules/keuangan/queries";
 import type { CashTransactionType } from "@/modules/keuangan/schema";
-import { buildCashTracking, type CashTracking as CashTrackingData } from "@/modules/keuangan/tracking";
+import { buildCashTracking, compactTracking, type CashTracking as CashTrackingData } from "@/modules/keuangan/tracking";
 import { cashDateSchema } from "@/modules/keuangan/validators";
 
 export const metadata: Metadata = { title: "Keuangan" };
@@ -138,9 +139,6 @@ export default async function KeuanganPage({
   const canArchive = can(permissions, "keuangan", "arsip");
   const canExport = can(permissions, "keuangan", "ekspor");
 
-  const orgNameResult = await getCashOrganizationName({});
-  const orgName = orgNameResult.ok ? orgNameResult.data : "RT";
-
   const tab = normalizeTab(params.tab);
   const dari = normalizeDate(params.dari);
   const sampai = normalizeDate(params.sampai);
@@ -182,6 +180,7 @@ export default async function KeuanganPage({
           ? "archive"
           : null;
 
+  const optionsPromise = transactionMode === "create" ? listResidentOptions({}) : null;
   const categoriesPromise = listCashCategories({});
   const trackingCategoryPromise = categoriesPromise.then((result) => {
     if (tab !== "kas" || !result.ok) return undefined;
@@ -191,6 +190,7 @@ export default async function KeuanganPage({
   });
 
   const [
+    orgNameResult,
     summaryResult,
     categoriesResult,
     listResult,
@@ -201,6 +201,7 @@ export default async function KeuanganPage({
     trackingResidentsResult,
     trackingTransactionsResult,
   ] = await Promise.all([
+    getCashOrganizationName({}),
     getCashSummary({}),
     categoriesPromise,
     listType
@@ -219,13 +220,13 @@ export default async function KeuanganPage({
           endDate: reportRange.endDate,
         })
       : Promise.resolve(null),
-    transactionMode === "create" ? listResidentOptions({}) : Promise.resolve(null),
+    optionsPromise,
     (transactionMode === "detail" || transactionMode === "cancel") && id
       ? getTransaction({ id })
       : Promise.resolve(null),
     trackingCategoryPromise,
     trackingCategoryPromise.then((category) =>
-      category ? listActiveResidents({}) : null,
+      category ? optionsPromise ?? listActiveResidents({}) : null,
     ),
     trackingCategoryPromise.then((category) =>
       category
@@ -244,6 +245,7 @@ export default async function KeuanganPage({
     tahun: tab === "kas" ? String(trackingYear) : undefined,
   };
   const closeHref = keuanganHref(baseState);
+  const orgName = orgNameResult.ok ? orgNameResult.data : "RT";
   const headerTitle = `Keuangan ${orgName}`;
   const headerDescription = `Kelola iuran, pemasukan, pengeluaran, dan laporan kas ${groupName}.`;
   let tracking: CashTrackingData | null = null;
@@ -326,7 +328,7 @@ export default async function KeuanganPage({
   const defaultCategoryType = requestedType || "kas_rutin";
 
   return (
-    <>
+    <PaymentProvider creating={transactionMode === "create"}>
       {typeof params.aksi === "string" ? <UrlModalReady /> : null}
       <CashBook
         tab={tab}
@@ -349,7 +351,7 @@ export default async function KeuanganPage({
         canArchive={canArchive}
         canExport={canExport}
         today={today}
-        tracking={tracking}
+        tracking={tracking ? compactTracking(tracking) : null}
         trackingCategory={trackingCategory}
         trackingError={trackingError}
         trackingYear={trackingYear}
@@ -357,7 +359,9 @@ export default async function KeuanganPage({
 
       {transactionMode === "create" && (
         <TransactionDialog
-          key={`create-${defaultTransactionType}-${prefillTransaction?.categoryId ?? ""}-${prefillResidentId ?? ""}-${tanggal}-${periode}`}
+          key="create"
+          trackingCategoryId={trackingCategory?.id}
+          trackingYear={trackingYear}
           initialMode="create"
           transaction={null}
           categories={categories}
@@ -440,6 +444,6 @@ export default async function KeuanganPage({
           </Link>
         </div>
       )}
-    </>
+    </PaymentProvider>
   );
 }

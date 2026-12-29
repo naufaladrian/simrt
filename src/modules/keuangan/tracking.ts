@@ -8,10 +8,10 @@ export type TrackingTransaction = {
   residentId: string | null;
   categoryId?: string | null;
   amount: number;
-  transactionDate: string;
+  transactionDate?: string;
   /** Bulan iuran yang dibayar (YYYY-MM-DD); jatuh ke tanggal transaksi bila kosong. */
   periodMonth?: string | null;
-  cancelledAt: Date | null;
+  cancelledAt?: Date | null;
 };
 
 export type TrackingCellStatus = "paid" | "unpaid" | "current" | "none";
@@ -103,7 +103,7 @@ function initialsOf(name: string) {
 }
 
 function transactionPeriodMonth(transaction: TrackingTransaction) {
-  return (transaction.periodMonth ?? transaction.transactionDate).slice(0, 7);
+  return (transaction.periodMonth ?? transaction.transactionDate ?? "").slice(0, 7);
 }
 
 /**
@@ -126,20 +126,25 @@ export function buildCashTracking(input: {
   const currentYM = today.slice(0, 7);
   const currentYear = Number(today.slice(0, 4));
 
-  const activeTransactions = input.transactions.filter(
-    (transaction) =>
-      transaction.cancelledAt == null &&
-      transaction.residentId != null &&
-      transactionPeriodMonth(transaction).startsWith(`${year}-`) &&
-      (!input.categoryId || transaction.categoryId === input.categoryId),
-  );
-
+  const byResident = new Map<string, Map<string, number>>();
   const amountCounts = new Map<number, number>();
-  for (const transaction of activeTransactions) {
-    amountCounts.set(
-      transaction.amount,
-      (amountCounts.get(transaction.amount) ?? 0) + 1,
-    );
+  let earliestTransactionYM: string | null = null;
+  let totalCollected = 0;
+  let transactionCount = 0;
+
+  for (const transaction of input.transactions) {
+    const { residentId, amount } = transaction;
+    const month = transactionPeriodMonth(transaction);
+    if (!residentId || transaction.cancelledAt || !month.startsWith(`${year}-`) ||
+        (input.categoryId && transaction.categoryId !== input.categoryId)) continue;
+
+    const payments = byResident.get(residentId) ?? new Map<string, number>();
+    payments.set(month, (payments.get(month) ?? 0) + amount);
+    byResident.set(residentId, payments);
+    amountCounts.set(amount, (amountCounts.get(amount) ?? 0) + 1);
+    if (!earliestTransactionYM || month < earliestTransactionYM) earliestTransactionYM = month;
+    totalCollected += amount;
+    transactionCount++;
   }
 
   let nominal = 0;
@@ -151,11 +156,6 @@ export function buildCashTracking(input: {
     }
   }
 
-  const earliestTransactionYM = activeTransactions.length
-    ? activeTransactions
-        .map((transaction) => transactionPeriodMonth(transaction))
-        .sort()[0]
-    : null;
   const configuredStartYM = input.startMonth ?? null;
   const earliestYM = configuredStartYM ?? earliestTransactionYM;
   const startSource: CashTrackingStartSource = configuredStartYM
@@ -175,48 +175,13 @@ export function buildCashTracking(input: {
     };
   });
 
-  const transactionsByResident = new Map<string, TrackingTransaction[]>();
-  for (const transaction of activeTransactions) {
-    const residentId = transaction.residentId;
-    if (!residentId) continue;
-    const list = transactionsByResident.get(residentId) ?? [];
-    list.push(transaction);
-    transactionsByResident.set(residentId, list);
-  }
-
   let paidCurrentMonth = 0;
 
   const rows: TrackingRow[] = residents.map((resident) => {
-    const residentTransactions =
-      transactionsByResident.get(resident.id) ?? [];
-
-    const cells: TrackingCell[] = months.map((month) => {
-      const totalPaid = residentTransactions
-        .filter(
-          (transaction) =>
-            transactionPeriodMonth(transaction) === month.key,
-        )
-        .reduce((sum, transaction) => sum + transaction.amount, 0);
-      const beforeStart = !earliestYM || month.key < earliestYM;
-      const isFuture = month.key > currentYM;
-      const obligated = !beforeStart && !isFuture;
-
-      let status: TrackingCellStatus = "none";
-      if (totalPaid > 0) {
-        status = "paid";
-      } else if (obligated) {
-        status = month.isCurrent ? "current" : "unpaid";
-      }
-
-      return {
-        month: month.key,
-        status,
-        totalPaid,
-        shortLabel: month.shortLabel,
-        fullLabel: month.fullLabel,
-        obligated,
-      };
-    });
+    const payments = byResident.get(resident.id);
+    const cells = months.map((month) =>
+      trackingCell(month, payments?.get(month.key) ?? 0, earliestYM, currentYM),
+    );
 
     const dueCount = cells.filter((cell) => cell.obligated).length;
     const arrears = cells.filter((cell) => cell.status === "unpaid").length;
@@ -244,11 +209,8 @@ export function buildCashTracking(input: {
   return {
     year,
     nominal,
-    totalCollected: activeTransactions.reduce(
-      (sum, transaction) => sum + transaction.amount,
-      0,
-    ),
-    transactionCount: activeTransactions.length,
+    totalCollected,
+    transactionCount,
     paidCurrentMonth,
     lunasCount: rows.filter((row) => row.isLunas).length,
     arrearsCount: rows.filter((row) => row.arrears > 0).length,
@@ -258,3 +220,30 @@ export function buildCashTracking(input: {
     rows,
   };
 }
+
+// Label dan status dapat diturunkan dari bulan yang sama untuk semua warga.
+export function trackingCell(
+  month: CashTrackingMonth, totalPaid: number, start: string | null, current: string,
+): TrackingCell {
+  const obligated = !!start && month.key >= start && month.key <= current;
+  return {
+    month: month.key,
+    totalPaid,
+    obligated,
+    shortLabel: month.shortLabel,
+    fullLabel: month.fullLabel,
+    status: totalPaid > 0 ? "paid" : !obligated ? "none" : month.isCurrent ? "current" : "unpaid",
+  };
+}
+
+export function compactTracking(tracking: CashTracking) {
+  return {
+    ...tracking,
+    rows: tracking.rows.map(({ cells, ...row }) => ({
+      ...row,
+      payments: cells.map((cell) => cell.totalPaid),
+    })),
+  };
+}
+
+export type CompactTracking = ReturnType<typeof compactTracking>;

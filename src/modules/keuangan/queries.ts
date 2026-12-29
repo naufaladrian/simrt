@@ -356,6 +356,26 @@ const listActiveResidentsAction = secureAction({
   },
 });
 
+function trackingPayments(
+  db: QueryExecutor, scope: ReturnType<typeof groupScoped>, categoryId: string, year: number,
+) {
+  return db
+    .select({
+      residentId: cashTransactions.residentId,
+      amount: cashTransactions.amount,
+      periodMonth: cashTransactions.periodMonth,
+    })
+    .from(cashTransactions)
+    .where(scope.where(
+      cashTransactions,
+      eq(cashTransactions.type, "kas_rutin"),
+      eq(cashTransactions.categoryId, categoryId),
+      isNull(cashTransactions.cancelledAt),
+      gte(cashTransactions.periodMonth, `${year}-01-01`),
+      lte(cashTransactions.periodMonth, `${year}-12-31`),
+    ));
+}
+
 // Setoran untuk tracker diambil berdasarkan bulan iuran, bukan tanggal bayar,
 // sehingga pembayaran terlambat tetap masuk ke bulan yang dibayar.
 const listTrackingTransactionsAction = secureAction({
@@ -365,31 +385,8 @@ const listTrackingTransactionsAction = secureAction({
   schema: trackingTransactionListSchema,
   async handler({ db, orgId, groupId, input }) {
     const scope = groupScoped(orgId, groupId);
-    return db
-      .select({
-        residentId: cashTransactions.residentId,
-        categoryId: cashTransactions.categoryId,
-        amount: cashTransactions.amount,
-        transactionDate: cashTransactions.transactionDate,
-        periodMonth: cashTransactions.periodMonth,
-        cancelledAt: cashTransactions.cancelledAt,
-      })
-      .from(cashTransactions)
-      .where(
-        scope.where(
-          cashTransactions,
-          eq(cashTransactions.type, "kas_rutin"),
-          eq(cashTransactions.categoryId, input.categoryId),
-          isNull(cashTransactions.cancelledAt),
-          gte(cashTransactions.periodMonth, `${input.year}-01-01`),
-          lte(cashTransactions.periodMonth, `${input.year}-12-31`),
-        ),
-      )
-      .orderBy(
-        asc(cashTransactions.periodMonth),
-        asc(cashTransactions.transactionDate),
-        asc(cashTransactions.id),
-      );
+    return trackingPayments(db, scope, input.categoryId, input.year)
+      .orderBy(asc(cashTransactions.periodMonth));
   },
 });
 
@@ -479,31 +476,7 @@ const getDuesSummaryAction = secureAction({
         .from(residents)
         .where(scope.where(residents, isNull(residents.archivedAt)))
         .orderBy(asc(residents.name), asc(residents.id)),
-      db
-        .select({
-          residentId: cashTransactions.residentId,
-          categoryId: cashTransactions.categoryId,
-          amount: cashTransactions.amount,
-          transactionDate: cashTransactions.transactionDate,
-          periodMonth: cashTransactions.periodMonth,
-          cancelledAt: cashTransactions.cancelledAt,
-        })
-        .from(cashTransactions)
-        .where(
-          scope.where(
-            cashTransactions,
-            eq(cashTransactions.type, "kas_rutin"),
-            eq(cashTransactions.categoryId, category.id),
-            isNull(cashTransactions.cancelledAt),
-            gte(cashTransactions.periodMonth, `${year}-01-01`),
-            lte(cashTransactions.periodMonth, `${year}-12-31`),
-          ),
-        )
-        .orderBy(
-          asc(cashTransactions.periodMonth),
-          asc(cashTransactions.transactionDate),
-          asc(cashTransactions.id),
-        ),
+      trackingPayments(db, scope, category.id, year),
     ]);
 
     const tracking = buildCashTracking({

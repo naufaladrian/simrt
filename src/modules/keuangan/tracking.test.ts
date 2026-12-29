@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCashTracking } from "./tracking";
+import { buildCashTracking, compactTracking, trackingCell } from "./tracking";
 
 const residents = [
   { id: "r1", name: "Budi Santoso", address: "Jl. Melati 1" },
@@ -349,5 +349,30 @@ describe("buildCashTracking", () => {
     expect(tracking.rows[0].arrears).toBe(0);
     expect(tracking.rows[0].isLunas).toBe(false);
     expect(tracking.paidCurrentMonth).toBe(0);
+  });
+});
+
+it("menjaga centang dan jumlah setoran per warga saat rekap diringkas", () => {
+  const payment = { residentId: "r2", periodMonth: "2026-02-01", amount: 10000 };
+  const tracking = buildCashTracking({
+    residents,
+    year: 2026,
+    today: "2026-03-10",
+    transactions: [
+      payment,
+      { ...payment, amount: 5000 },
+      { ...payment, cancelledAt: new Date() },
+      { ...payment, residentId: "r1", periodMonth: "2026-01-01" },
+    ],
+  });
+  const compact = compactTracking(tracking);
+  expect(compact.totalCollected).toBe(25000);
+  expect(compact.transactionCount).toBe(3);
+  expect(compact.rows[1].payments[1]).toBe(15000);
+  expect(compact.rows[0].payments[1]).toBe(0);
+  compact.rows.forEach((row, index) => {
+    expect(compact.months.map((month, i) =>
+      trackingCell(month, row.payments[i], compact.startMonth, "2026-03"),
+    )).toEqual(tracking.rows[index].cells);
   });
 });
