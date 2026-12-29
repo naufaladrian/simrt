@@ -1,5 +1,7 @@
 import "server-only";
 
+import { withPublicOrganization, type PublicContext } from "@/lib/public-organization";
+
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { organizations } from "@/db/schema";
@@ -74,36 +76,9 @@ export type PublicOrganizationProfileState =
  * dan salinan tata tertib yang sudah dipublikasikan (draf tidak dibaca).
  */
 export async function getPublicOrganizationProfile(): Promise<PublicOrganizationProfileState> {
-  const db = getDb();
+  return withPublicOrganization(readPublicOrganizationProfile);
+}
 
-  return db.transaction(
-    async (tx) => {
-      const rows = await tx
-        .select({
-          name: organizations.name,
-          rt: organizations.rt,
-          rw: organizations.rw,
-          kelurahanDesa: organizations.kelurahanDesa,
-          kecamatan: organizations.kecamatan,
-          kotaKabupaten: organizations.kotaKabupaten,
-          address: organizations.address,
-          description: organizations.description,
-          rules: organizations.rulesPublished,
-          rulesPublishedAt: organizations.rulesPublishedAt,
-        })
-        .from(organizations)
-        .limit(2);
-
-      if (rows.length === 0) {
-        return { status: "empty" as const };
-      }
-
-      if (rows.length > 1) {
-        return { status: "ambiguous" as const };
-      }
-
-      return { status: "ready" as const, organization: rows[0] };
-    },
-    { isolationLevel: "repeatable read", accessMode: "read only" },
-  );
+export async function readPublicOrganizationProfile({ organization }: PublicContext) {
+  return { status: "ready" as const, organization };
 }

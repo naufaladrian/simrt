@@ -1,5 +1,9 @@
 import "server-only";
 
+import { PAGE_SIZE } from "@/lib/pagination";
+
+import { withPublicOrganization, type PublicContext } from "@/lib/public-organization";
+
 import {
   asc,
   desc,
@@ -12,7 +16,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { getDb, type Database, type DbTransaction } from "@/db";
+import { type Database, type DbTransaction } from "@/db";
 import { cashCategories, cashTransactions, groups, organizations, residents, users } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import { groupScoped, scoped } from "@/lib/scope";
@@ -271,7 +275,9 @@ const list = secureAction({
         desc(cashTransactions.transactionDate),
         desc(cashTransactions.createdAt),
         desc(cashTransactions.id),
-      );
+      )
+      .limit(PAGE_SIZE + 1)
+      .offset((input.page - 1) * PAGE_SIZE);
   },
 });
 
@@ -551,110 +557,77 @@ const getSummaryAction = secureAction({
  * Tidak mengambil warga, deskripsi, bukti, atau alasan batal.
  */
 export async function getPublicCashPortal(): Promise<PublicCashPortal> {
-  const db = getDb();
+  return withPublicOrganization(readPublicCashPortal);
+}
 
-  return db.transaction(
-    async (tx) => {
-      const orgRows = await tx
-        .select({
-          id: organizations.id,
-          name: organizations.name,
-          rt: organizations.rt,
-          rw: organizations.rw,
-          kelurahanDesa: organizations.kelurahanDesa,
-          kecamatan: organizations.kecamatan,
-          kotaKabupaten: organizations.kotaKabupaten,
-        })
-        .from(organizations)
-        .limit(2);
+export async function readPublicCashPortal({ tx, orgId, organization }: PublicContext) {
+  const groupRows = await tx
+    .select({
+      id: groups.id,
+      name: groups.name,
+    })
+    .from(groups)
+    .where(scoped(orgId).where(groups))
+    .orderBy(asc(groups.type), asc(groups.name), asc(groups.id));
 
-      if (orgRows.length === 0) {
-        return { status: "empty" as const };
-      }
+  const today = getTodayInJakarta();
+  const months = getLastTwelveMonths(today);
+  const startDate = `${months[months.length - 1]}-01`;
+  const [year, month] = today.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const endDate = `${today.slice(0, 7)}-${String(lastDay).padStart(2, "0")}`;
 
-      if (orgRows.length > 1) {
-        return { status: "ambiguous" as const };
-      }
+  // Gabungkan transaksi di luar rentang grafik menjadi satu baris per kelompok untuk saldo sepanjang waktu.
+  const monthExpression = sql<string | null>`case when ${cashTransactions.transactionDate}
+    between ${startDate} and ${endDate} then to_char(${cashTransactions.transactionDate}, 'YYYY-MM') end`;
+  const summaries = await tx
+    .select({
+      groupId: cashTransactions.groupId,
+      month: monthExpression.as("cash_month"),
+      totalIn: sql<number>`coalesce(sum(${cashTransactions.amount}) filter (where ${cashTransactions.type} in ('kas_rutin', 'income')), 0)`.mapWith(Number),
+      totalOut: sql<number>`coalesce(sum(${cashTransactions.amount}) filter (where ${cashTransactions.type} = 'expense'), 0)`.mapWith(Number),
+      count: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(cashTransactions)
+    .where(scoped(orgId).where(cashTransactions, isNull(cashTransactions.cancelledAt)))
+    .groupBy(cashTransactions.groupId, sql`cash_month`);
 
-      const organization = orgRows[0];
-      const groupRows = await tx
-        .select({
-          id: groups.id,
-          name: groups.name,
-        })
-        .from(groups)
-        .where(scoped(organization.id).where(groups))
-        .orderBy(asc(groups.type), asc(groups.name), asc(groups.id));
+  const publicGroups: PublicGroupCash[] = [];
+  for (const group of groupRows) {
+    const rows = summaries.filter((row) => row.groupId === group.id);
+    const byMonth = new Map(rows.map((row) => [row.month, row]));
+    const totalIncome = rows.reduce((sum, row) => sum + row.totalIn, 0);
+    const totalExpense = rows.reduce((sum, row) => sum + row.totalOut, 0);
 
-      const today = getTodayInJakarta();
-      const months = getLastTwelveMonths(today);
-      const startDate = `${months[months.length - 1]}-01`;
-      const [year, month] = today.split("-").map(Number);
-      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-      const endDate = `${today.slice(0, 7)}-${String(lastDay).padStart(2, "0")}`;
+    publicGroups.push({
+      groupName: group.name,
+      balance: totalIncome - totalExpense,
+      totalIncome,
+      totalExpense,
+      transactionCount: rows.reduce((sum, row) => sum + row.count, 0),
+      monthly: months.map((monthKey) => {
+        const row = byMonth.get(monthKey);
+        return {
+          month: monthKey,
+          totalIn: row?.totalIn ?? 0,
+          totalOut: row?.totalOut ?? 0,
+        };
+      }),
+    });
+  }
 
-      const publicGroups: PublicGroupCash[] = [];
-
-      for (const group of groupRows) {
-        const scope = groupScoped(organization.id, group.id);
-        const totals = await calculateTotals(tx, scope);
-        const monthExpression = sql<string>`to_char(${cashTransactions.transactionDate}, 'YYYY-MM')`;
-        const monthRows = await tx
-          .select({
-            month: monthExpression,
-            totalIn: sql<number>`coalesce(sum(case when ${cashTransactions.type} in ('kas_rutin', 'income') then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
-              Number,
-            ),
-            totalOut: sql<number>`coalesce(sum(case when ${cashTransactions.type} = 'expense' then ${cashTransactions.amount} else 0 end), 0)`.mapWith(
-              Number,
-            ),
-          })
-          .from(cashTransactions)
-          .where(
-            scope.where(
-              cashTransactions,
-              isNull(cashTransactions.cancelledAt),
-              gte(cashTransactions.transactionDate, startDate),
-              lte(cashTransactions.transactionDate, endDate),
-            ),
-          )
-          .groupBy(monthExpression)
-          .orderBy(asc(monthExpression));
-
-        const byMonth = new Map(monthRows.map((row) => [row.month, row]));
-
-        publicGroups.push({
-          groupName: group.name,
-          balance: totals.balance,
-          totalIncome: totals.totalIn,
-          totalExpense: totals.totalExpense,
-          transactionCount: totals.transactionCount,
-          monthly: months.map((monthKey) => {
-            const row = byMonth.get(monthKey);
-            return {
-              month: monthKey,
-              totalIn: row?.totalIn ?? 0,
-              totalOut: row?.totalOut ?? 0,
-            };
-          }),
-        });
-      }
-
-      return {
-        status: "ready" as const,
-        organization: {
-          name: organization.name,
-          rt: organization.rt,
-          rw: organization.rw,
-          kelurahanDesa: organization.kelurahanDesa,
-          kecamatan: organization.kecamatan,
-          kotaKabupaten: organization.kotaKabupaten,
-        },
-        groups: publicGroups,
-      };
+  return {
+    status: "ready" as const,
+    organization: {
+      name: organization.name,
+      rt: organization.rt,
+      rw: organization.rw,
+      kelurahanDesa: organization.kelurahanDesa,
+      kecamatan: organization.kecamatan,
+      kotaKabupaten: organization.kotaKabupaten,
     },
-    { isolationLevel: "repeatable read", accessMode: "read only" },
-  );
+    groups: publicGroups,
+  };
 }
 
 export async function buildCashReport(
@@ -797,9 +770,20 @@ export async function listCashExportTransactions(
   return rows;
 }
 
+export async function listTransactionPage(input: unknown) {
+  "use server";
+  const result = await list(input);
+  if (!result.ok) return result;
+  return {
+    ok: true as const,
+    data: { rows: result.data.slice(0, PAGE_SIZE), hasNext: result.data.length > PAGE_SIZE },
+  };
+}
+
 export async function listTransactions(input: unknown) {
   "use server";
-  return list(input);
+  const result = await listTransactionPage(input);
+  return result.ok ? { ok: true as const, data: result.data.rows } : result;
 }
 
 export async function getTransaction(input: unknown) {

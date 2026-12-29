@@ -1,3 +1,4 @@
+import { pageSchema } from "@/lib/pagination";
 import { z } from "zod";
 
 export const cashTransactionTypes = ["kas_rutin", "income", "expense"] as const;
@@ -137,6 +138,7 @@ export const cancelTransactionSchema = transactionIdSchema.extend({
 
 export const transactionListSchema = z
   .object({
+    page: pageSchema,
     type: transactionTypeSchema,
     startDate: optionalDate,
     endDate: optionalDate,

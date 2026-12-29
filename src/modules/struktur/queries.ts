@@ -1,10 +1,11 @@
 import "server-only";
 
+import { withPublicOrganization, type PublicContext } from "@/lib/public-organization";
+
 import { asc, desc, eq, isNull } from "drizzle-orm";
-import { getDb, type Database, type DbTransaction } from "@/db";
+import { type Database, type DbTransaction } from "@/db";
 import {
   groups,
-  organizations,
   periods,
   positions,
   residents,
@@ -188,49 +189,32 @@ const publicGroupLabels = {
  * salinan publik dan tidak pernah mengambil data warga internal.
  */
 export async function getPublicStructurePublications(): Promise<PublicStructurePublicationsState> {
-  const db = getDb();
+  return withPublicOrganization(readPublicStructurePublications);
+}
 
-  return db.transaction(
-    async (tx) => {
-      const orgRows = await tx
-        .select({ id: organizations.id })
-        .from(organizations)
-        .limit(2);
+export async function readPublicStructurePublications({ tx, orgId }: PublicContext) {
+  const rows = await tx
+    .select({
+      groupType: groups.type,
+      snapshot: structurePublications.snapshot,
+    })
+    .from(structurePublications)
+    .innerJoin(groups, eq(groups.id, structurePublications.groupId))
+    .where(scoped(orgId).where(structurePublications))
+    .orderBy(asc(groups.type), asc(groups.id));
 
-      if (orgRows.length === 0) {
-        return { status: "empty" as const };
-      }
+  const publishedGroups: PublicGroupStructure[] = [];
+  for (const row of rows) {
+    const snapshot = parsePublicStructureSnapshot(row.snapshot);
+    if (!snapshot) continue;
+    const groupType = row.groupType === "bapak" ? "bapak" : "ibu";
+    publishedGroups.push({
+      groupType,
+      groupLabel: publicGroupLabels[groupType],
+      period: snapshot.period,
+      positions: snapshot.positions,
+    });
+  }
 
-      if (orgRows.length > 1) {
-        return { status: "ambiguous" as const };
-      }
-
-      const orgId = orgRows[0].id;
-      const rows = await tx
-        .select({
-          groupType: groups.type,
-          snapshot: structurePublications.snapshot,
-        })
-        .from(structurePublications)
-        .innerJoin(groups, eq(groups.id, structurePublications.groupId))
-        .where(scoped(orgId).where(structurePublications))
-        .orderBy(asc(groups.type), asc(groups.id));
-
-      const publishedGroups: PublicGroupStructure[] = [];
-      for (const row of rows) {
-        const snapshot = parsePublicStructureSnapshot(row.snapshot);
-        if (!snapshot) continue;
-        const groupType = row.groupType === "bapak" ? "bapak" : "ibu";
-        publishedGroups.push({
-          groupType,
-          groupLabel: publicGroupLabels[groupType],
-          period: snapshot.period,
-          positions: snapshot.positions,
-        });
-      }
-
-      return { status: "ready" as const, groups: publishedGroups };
-    },
-    { isolationLevel: "repeatable read", accessMode: "read only" },
-  );
+  return { status: "ready" as const, groups: publishedGroups };
 }

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { PAGE_SIZE } from "@/lib/pagination";
+
 import { asc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { residents } from "@/db/schema";
 import { secureAction } from "@/lib/action";
@@ -38,14 +40,15 @@ const list = secureAction({
     const [rows, [counts]] = await Promise.all([
       db.select(residentFields).from(residents)
         .where(scope.where(residents, ...conditions))
-        .orderBy(asc(residents.name), asc(residents.id)),
+        .orderBy(asc(residents.name), asc(residents.id))
+        .limit(PAGE_SIZE + 1).offset((input.page - 1) * PAGE_SIZE),
       db.select({
         active: sql<number>`count(*) filter (where ${residents.archivedAt} is null)`.mapWith(Number),
         archived: sql<number>`count(*) filter (where ${residents.archivedAt} is not null)`.mapWith(Number),
       }).from(residents).where(scope.where(residents)),
     ]);
 
-    return { rows, counts };
+    return { rows: rows.slice(0, PAGE_SIZE), counts, hasNext: rows.length > PAGE_SIZE };
   },
 });
 

@@ -1,3 +1,4 @@
+import { pageSchema } from "@/lib/pagination";
 import { z } from "zod";
 
 const requiredText = (message: string) => z.string({ error: message }).trim().min(1, message);
@@ -29,6 +30,7 @@ export const archiveResidentSchema = residentIdSchema.extend({
 });
 
 export const residentListSchema = z.object({
+  page: pageSchema,
   status: z.enum(["active", "archived"], { error: "Status warga tidak valid." }).default("active"),
   search: z.string({ error: "Kata kunci harus berupa teks." }).trim().default(""),
 });

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { withPublicOrganization, type PublicContext } from "@/lib/public-organization";
+
 import {
   asc,
   desc,
@@ -11,8 +13,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
-import { getDb } from "@/db";
-import { activities, groups, organizations } from "@/db/schema";
+import { activities, groups } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import { groupScoped, scoped } from "@/lib/scope";
 import { groupOriginLabels, type GroupOriginType } from "./labels";
@@ -208,58 +209,41 @@ export async function getActivity(input: unknown) {
  * pernah dipilih di sini.
  */
 export async function getPublicAnnouncements(): Promise<PublicAnnouncementsState> {
-  const db = getDb();
+  return withPublicOrganization(readPublicAnnouncements);
+}
 
-  return db.transaction(
-    async (tx) => {
-      const orgRows = await tx
-        .select({ id: organizations.id })
-        .from(organizations)
-        .limit(2);
+export async function readPublicAnnouncements({ tx, orgId }: PublicContext) {
+  const rows = await tx
+    .select({
+      id: activities.id,
+      title: activities.title,
+      description: activities.description,
+      location: activities.location,
+      startsAt: activities.startsAt,
+      endsAt: activities.endsAt,
+      groupType: groups.type,
+    })
+    .from(activities)
+    .innerJoin(groups, eq(groups.id, activities.groupId))
+    .where(
+      scoped(orgId).where(
+        activities,
+        isNotNull(activities.publishedAt),
+        isNull(activities.archivedAt),
+      ),
+    )
+    .orderBy(asc(activities.startsAt), asc(activities.id));
 
-      if (orgRows.length === 0) {
-        return { status: "empty" as const };
-      }
-
-      if (orgRows.length > 1) {
-        return { status: "ambiguous" as const };
-      }
-
-      const orgId = orgRows[0].id;
-      const rows = await tx
-        .select({
-          id: activities.id,
-          title: activities.title,
-          description: activities.description,
-          location: activities.location,
-          startsAt: activities.startsAt,
-          endsAt: activities.endsAt,
-          groupType: groups.type,
-        })
-        .from(activities)
-        .innerJoin(groups, eq(groups.id, activities.groupId))
-        .where(
-          scoped(orgId).where(
-            activities,
-            isNotNull(activities.publishedAt),
-            isNull(activities.archivedAt),
-          ),
-        )
-        .orderBy(asc(activities.startsAt), asc(activities.id));
-
-      return {
-        status: "ready" as const,
-        announcements: rows.map((row) => ({
-          id: row.id,
-          title: row.title,
-          description: row.description,
-          location: row.location,
-          startsAt: row.startsAt,
-          endsAt: row.endsAt,
-          groupLabel: groupOriginLabels[row.groupType as GroupOriginType],
-        })),
-      };
-    },
-    { isolationLevel: "repeatable read", accessMode: "read only" },
-  );
+  return {
+    status: "ready" as const,
+    announcements: rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description,
+      location: row.location,
+      startsAt: row.startsAt,
+      endsAt: row.endsAt,
+      groupLabel: groupOriginLabels[row.groupType as GroupOriginType],
+    })),
+  };
 }

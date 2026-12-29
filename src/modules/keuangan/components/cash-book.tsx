@@ -8,6 +8,7 @@ import { AlertTriangleIcon, InboxIcon } from "@/components/layout/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { Pagination } from "@/components/ui/pagination";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import {
@@ -104,6 +105,8 @@ export type CashBookProps = {
   groupName: string;
   summary: CashTotals;
   categories: CashCategory[];
+  page: number;
+  hasNext: boolean;
   transactions: CashTransaction[] | null;
   listError: string | null;
   report: CashReport | null;
@@ -127,6 +130,7 @@ export function CashBook({
   groupName,
   summary,
   categories,
+  page, hasNext,
   transactions,
   listError,
   report,
@@ -160,6 +164,7 @@ export function CashBook({
     : "Memuat data keuangan…";
   const listType = tabToListType(tab);
   const baseState = {
+    page,
     tab,
     dari: filters.dari,
     sampai: filters.sampai,
@@ -379,6 +384,11 @@ export function CashBook({
               year={trackingYear}
             />
           )}
+          {!listError && <Pagination
+            page={page}
+            previous={keuanganHref({ ...baseState, page: page - 1 })}
+            next={hasNext ? keuanganHref({ ...baseState, page: page + 1 }) : null}
+          />}
         </div>
       )}
 
@@ -643,7 +653,7 @@ function ListInfoBanner({
           </p>
         </div>
         <p className="shrink-0 text-lg font-bold text-income tabular-nums">
-          Total tampil: + {formatRupiah(total)}
+          Total halaman ini: + {formatRupiah(total)}
         </p>
       </div>
     );
@@ -661,7 +671,7 @@ function ListInfoBanner({
         </p>
       </div>
       <p className="shrink-0 text-lg font-bold text-expense tabular-nums">
-        Total tampil: − {formatRupiah(total)}
+        Total halaman ini: − {formatRupiah(total)}
       </p>
     </div>
   );

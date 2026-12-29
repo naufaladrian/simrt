@@ -1,3 +1,4 @@
+import { parsePage } from "@/lib/pagination";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -22,6 +23,7 @@ export default async function WargaPage({ searchParams }: PageProps<"/warga">) {
     getSessionPermissions(session),
     getSessionGroupName(session),
   ]);
+  const page = parsePage(params.halaman);
   const status = params.status === "arsip" ? "archived" : "active";
   const search = typeof params.cari === "string" ? params.cari.trim() : "";
 
@@ -42,10 +44,10 @@ export default async function WargaPage({ searchParams }: PageProps<"/warga">) {
     : params.aksi === "restore" && canArchive ? "restore"
     : params.aksi === "detail" ? "detail" : null;
   const [list, detail] = await Promise.all([
-    listResidents({ status, search }),
+    listResidents({ status, search, page }),
     mode && mode !== "add" ? getResident({ id: params.id }) : null,
   ]);
-  const closeHref = residentListHref(status, search);
+  const closeHref = residentListHref(status, search, undefined, page);
 
   if (!list.ok) {
     return (
@@ -59,7 +61,7 @@ export default async function WargaPage({ searchParams }: PageProps<"/warga">) {
   return (
     <>
       {typeof params.aksi === "string" ? <UrlModalReady /> : null}
-      <ResidentList {...list.data} {...{ status, search, groupName, canAdd, canEdit, canArchive }} />
+      <ResidentList page={page} {...list.data} {...{ status, search, groupName, canAdd, canEdit, canArchive }} />
       {mode && (mode === "add" || detail?.ok && detail.data) && (
         <ResidentDialog
           key={`${mode}-${detail?.ok ? detail.data?.id : ""}`}

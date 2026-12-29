@@ -1,3 +1,4 @@
+import { parsePage } from "@/lib/pagination";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { z } from "zod";
@@ -25,7 +26,7 @@ import {
   listCashCategories,
   listResidentOptions,
   listTrackingTransactions,
-  listTransactions,
+  listTransactionPage,
 } from "@/modules/keuangan/queries";
 import type { CashTransactionType } from "@/modules/keuangan/schema";
 import { buildCashTracking, type CashTracking as CashTrackingData } from "@/modules/keuangan/tracking";
@@ -152,6 +153,7 @@ export default async function KeuanganPage({
   const periode = normalizeMonth(params.periode);
   const nominal = normalizeAmount(params.nominal);
   const requestedType = normalizeType(params.jenis);
+  const page = parsePage(params.halaman);
   const listType = tabToListType(tab);
 
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Jakarta" });
@@ -202,7 +204,8 @@ export default async function KeuanganPage({
     getCashSummary({}),
     categoriesPromise,
     listType
-      ? listTransactions({
+      ? listTransactionPage({
+          page,
           type: listType,
           startDate: dari || undefined,
           endDate: sampai || undefined,
@@ -232,6 +235,7 @@ export default async function KeuanganPage({
   ]);
 
   const baseState = {
+    page,
     tab,
     dari,
     sampai,
@@ -330,7 +334,9 @@ export default async function KeuanganPage({
         groupName={groupName}
         summary={summary}
         categories={categories}
-        transactions={listResult?.ok ? listResult.data : null}
+        page={page}
+        hasNext={!!listResult?.ok && listResult.data.hasNext}
+        transactions={listResult?.ok ? listResult.data.rows : null}
         listError={listResult && !listResult.ok ? resultMessage(listResult) : null}
         report={reportResult?.ok ? reportResult.data : null}
         reportError={

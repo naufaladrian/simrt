@@ -1,3 +1,4 @@
+import { withPublicOrganization } from "@/lib/public-organization";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
@@ -7,22 +8,22 @@ import {
   type PublicPortalState,
 } from "@/modules/keuangan/components/public-cash-portal";
 import {
-  getPublicCashPortal,
+  readPublicCashPortal,
   type PublicOrganizationIdentity,
 } from "@/modules/keuangan/queries";
 import { PublicAnnouncements } from "@/modules/kegiatan/components/public-announcements";
 import {
-  getPublicAnnouncements,
+  readPublicAnnouncements,
   type PublicAnnouncement,
 } from "@/modules/kegiatan/queries";
 import { PublicOrganizationProfile } from "@/modules/pengaturan/components/public-organization-profile";
 import {
-  getPublicOrganizationProfile,
+  readPublicOrganizationProfile,
   type PublicOrganizationProfile as PublicOrganizationProfileData,
 } from "@/modules/pengaturan/queries";
 import { PublicStructureSection } from "@/modules/struktur/components/public-structure-section";
 import {
-  getPublicStructurePublications,
+  readPublicStructurePublications,
   type PublicGroupStructure,
 } from "@/modules/struktur/queries";
 
@@ -45,36 +46,24 @@ export default async function PublicHomePage() {
   let readyStructure: PublicGroupStructure[] | null = null;
 
   try {
-    const [cashState, announcementState, profileState, structureState] =
-      await Promise.all([
-        getPublicCashPortal(),
-        getPublicAnnouncements(),
-        getPublicOrganizationProfile(),
-        getPublicStructurePublications(),
-      ]);
+    const portal = await withPublicOrganization(async (context) => ({
+      status: "ready" as const,
+      cash: await readPublicCashPortal(context),
+      announcements: await readPublicAnnouncements(context),
+      profile: await readPublicOrganizationProfile(context),
+      structure: await readPublicStructurePublications(context),
+    }));
 
-    if (
-      cashState.status === "empty" ||
-      announcementState.status === "empty" ||
-      profileState.status === "empty" ||
-      structureState.status === "empty"
-    ) {
-      state = { status: "empty" };
-    } else if (
-      cashState.status === "ambiguous" ||
-      announcementState.status === "ambiguous" ||
-      profileState.status === "ambiguous" ||
-      structureState.status === "ambiguous"
-    ) {
-      state = { status: "ambiguous" };
-    } else {
-      state = cashState;
+    if (portal.status === "ready") {
+      state = portal.cash;
       readyAnnouncements = {
-        organization: cashState.organization,
-        announcements: announcementState.announcements,
+        organization: portal.cash.organization,
+        announcements: portal.announcements.announcements,
       };
-      readyProfile = profileState.organization;
-      readyStructure = structureState.groups;
+      readyProfile = portal.profile.organization;
+      readyStructure = portal.structure.groups;
+    } else {
+      state = portal;
     }
   } catch (error) {
     console.error(

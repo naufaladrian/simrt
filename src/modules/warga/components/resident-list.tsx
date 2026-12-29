@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { buttonClasses } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { Pagination } from "@/components/ui/pagination";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LinkPendingHint } from "@/components/ui/link-pending-hint";
 import {
@@ -31,6 +32,7 @@ function Initials({ name }: { name: string }) {
 }
 
 export function ResidentList({
+  page, hasNext,
   rows,
   counts,
   status,
@@ -40,6 +42,8 @@ export function ResidentList({
   canEdit,
   canArchive,
 }: {
+  page: number;
+  hasNext: boolean;
   rows: Resident[];
   counts: Record<Status, number>;
   status: Status;
@@ -50,14 +54,15 @@ export function ResidentList({
   canArchive: boolean;
 }) {
   const archived = status === "archived";
-  const addHref = residentListHref(status, search, { mode: "add" });
+  const pageHref = (target: number) => residentListHref(status, search, undefined, target);
+  const addHref = residentListHref(status, search, { mode: "add" }, page);
 
   function rowAction(resident: Resident, mode: "detail" | "edit" | "restore", label: string) {
     return (
       <PendingModalLink
-        href={residentListHref(status, search, { mode, id: resident.id })}
+        href={residentListHref(status, search, { mode, id: resident.id }, page)}
         loadingTitle={label === "Detail" ? "Detail Warga" : label === "Ubah" ? "Ubah Data Warga" : "Pulihkan Warga"}
-        closeHref={residentListHref(status, search)}
+        closeHref={pageHref(page)}
         className={cn(buttonClasses("secondary", "px-3"), "print:hidden")}
         aria-label={`${label} ${resident.name}`}
         prefetch={false}
@@ -77,7 +82,7 @@ export function ResidentList({
           <PendingModalLink
             href={addHref}
             loadingTitle="Tambah Warga"
-            closeHref={residentListHref(status, search)}
+            closeHref={pageHref(page)}
             className={buttonClasses("primary", "w-full sm:w-auto print:hidden")}
             scroll={false}
           >
@@ -131,7 +136,7 @@ export function ResidentList({
           title={search ? "Warga tidak ditemukan" : archived ? "Belum ada warga di arsip" : "Belum ada warga aktif"}
           description={search ? "Coba kata kunci nama atau alamat lain." : archived ? undefined : "Data warga aktif akan tampil di sini."}
           action={canAdd && !archived && !search && (
-            <PendingModalLink href={addHref} loadingTitle="Tambah Warga" closeHref={residentListHref(status, search)} className={buttonClasses("secondary", "print:hidden")} scroll={false}>
+            <PendingModalLink href={addHref} loadingTitle="Tambah Warga" closeHref={pageHref(page)} className={buttonClasses("secondary", "print:hidden")} scroll={false}>
               Tambah Warga Pertama
             </PendingModalLink>
           )}
@@ -194,6 +199,7 @@ export function ResidentList({
           </Table>
         </>
       )}
+      <Pagination page={page} previous={pageHref(page - 1)} next={hasNext ? pageHref(page + 1) : null} />
     </section>
   );
 }

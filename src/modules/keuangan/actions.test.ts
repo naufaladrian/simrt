@@ -40,6 +40,7 @@ import {
   listCashCategories,
   listResidentOptions,
   listTrackingTransactions,
+  listTransactionPage,
   listTransactions,
 } from "./queries";
 import type { CashTransactionType } from "./schema";
@@ -2316,5 +2317,24 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     ).rejects.toMatchObject({
       cause: { constraint: "cash_categories_org_id_group_id_fk" },
     });
+  });
+
+  it("membagi transaksi bertanggal sama tanpa mengulang baris", async () => {
+    const category = await createCategory(tokenA, "Uji Halaman", "income");
+    const scope = groupScoped(orgA, groupA);
+    await connection.db.insert(cashTransactions).values(
+      Array.from({ length: 26 }, () => scope.values(cashTransactions, {
+        type: "income" as const, categoryId: category.id, amount: 1000,
+        transactionDate: "2026-01-10", description: "Uji halaman", createdBy: adminIdA,
+      })),
+    );
+    const filter = { type: "income", categoryId: category.id };
+    const first = readResult(await listTransactionPage(filter));
+    const last = readResult(await listTransactionPage({ ...filter, page: 2 }));
+    expect(first.hasNext).toBe(true);
+    expect(first.rows).toHaveLength(25);
+    expect(last.hasNext).toBe(false);
+    expect(last.rows).toHaveLength(1);
+    expect(new Set([...first.rows, ...last.rows].map(row => row.id)).size).toBe(26);
   });
 });

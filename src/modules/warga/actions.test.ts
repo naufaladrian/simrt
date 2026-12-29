@@ -230,4 +230,18 @@ describeWithDatabase("aksi dan pembacaan Warga", () => {
     await expect(connection.db.insert(residents).values({ ...base, orgId: orgIds[1] }))
       .rejects.toMatchObject({ cause: { constraint: "residents_org_id_group_id_fk" } });
   });
+
+  it("membagi hasil pencarian warga tanpa melewatkan nama yang sama", async () => {
+    const search = "Warga Halaman";
+    for (let i = 0; i < 26; i++) {
+      readResult(await createResident({ ...fields, name: search }));
+    }
+    const first = readResult(await listResidents({ search }));
+    const last = readResult(await listResidents({ search, page: 2 }));
+    expect(first.hasNext).toBe(true);
+    expect(first.rows).toHaveLength(25);
+    expect(last.hasNext).toBe(false);
+    expect(last.rows).toHaveLength(1);
+    expect(new Set([...first.rows, ...last.rows].map(row => row.id)).size).toBe(26);
+  });
 });
