@@ -20,6 +20,7 @@ import {
   formatMonthYear,
   formatRupiah,
 } from "@/lib/format";
+import { MAX_DUES_YEAR, MIN_DUES_YEAR } from "../dues-period";
 import { cashTypeLabels } from "../labels";
 import type { CashCategory, CashTransaction, ResidentOption } from "../queries";
 import type { CashTransactionType } from "../schema";
@@ -604,6 +605,8 @@ export function TransactionDialog({
                 <input
                   {...fieldProps("periodMonth")}
                   type="month"
+                  min={`${MIN_DUES_YEAR}-01`}
+                  max={`${MAX_DUES_YEAR}-12`}
                   value={periodMonth}
                   onChange={(event) => {
                     setPeriodMonth(event.target.value);
@@ -612,7 +615,7 @@ export function TransactionDialog({
                   required
                 />
                 <p className="text-xs text-neutral-600">
-                  Bulan yang dihitung lunas. Boleh berbeda dari tanggal bayar.
+                  Pilih bulan iuran tahun {MIN_DUES_YEAR}–{MAX_DUES_YEAR}. Boleh berbeda dari tanggal bayar.
                 </p>
                 {fieldError("periodMonth")}
               </div>

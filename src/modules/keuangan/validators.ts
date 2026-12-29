@@ -1,5 +1,6 @@
 import { pageSchema } from "@/lib/pagination";
 import { z } from "zod";
+import { MAX_DUES_YEAR, MIN_DUES_YEAR } from "./dues-period";
 
 export const cashTransactionTypes = ["kas_rutin", "income", "expense"] as const;
 
@@ -68,6 +69,12 @@ const optionalDescription = z.preprocess(
     .optional(),
 );
 
+export const trackingYearSchema = z
+  .number({ error: "Tahun pemantauan iuran tidak valid." })
+  .int("Tahun pemantauan iuran tidak valid.")
+  .min(MIN_DUES_YEAR, "Tahun pemantauan iuran tidak valid.")
+  .max(MAX_DUES_YEAR, "Tahun pemantauan iuran tidak valid.");
+
 export const transactionFormSchema = z
   .object({
     type: transactionTypeSchema,
@@ -89,6 +96,17 @@ export const transactionFormSchema = z
     description: optionalDescription,
   })
   .superRefine((data, ctx) => {
+    if (data.type === "kas_rutin") {
+      const period = data.periodMonth ?? data.transactionDate.slice(0, 7);
+      if (monthPattern.test(period) && !trackingYearSchema.safeParse(Number(period.slice(0, 4))).success) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["periodMonth"],
+          message: `Pilih bulan iuran antara Januari ${MIN_DUES_YEAR} dan Desember ${MAX_DUES_YEAR}.`,
+        });
+      }
+    }
+
     if (data.type === "kas_rutin" && !data.residentId) {
       ctx.addIssue({
         code: "custom",
@@ -121,11 +139,7 @@ export const transactionIdSchema = z.object({
 
 export const trackingTransactionListSchema = z.object({
   categoryId: z.uuid({ error: "Kategori tidak ditemukan." }),
-  year: z
-    .number({ error: "Tahun pemantauan iuran tidak valid." })
-    .int({ error: "Tahun pemantauan iuran tidak valid." })
-    .min(2000, "Tahun pemantauan iuran tidak valid.")
-    .max(2100, "Tahun pemantauan iuran tidak valid."),
+  year: trackingYearSchema,
 });
 
 export const cancelTransactionSchema = transactionIdSchema.extend({

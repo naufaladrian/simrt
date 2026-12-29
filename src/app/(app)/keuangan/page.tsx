@@ -31,7 +31,7 @@ import {
 } from "@/modules/keuangan/queries";
 import type { CashTransactionType } from "@/modules/keuangan/schema";
 import { buildCashTracking, compactTracking, type CashTracking as CashTrackingData } from "@/modules/keuangan/tracking";
-import { cashDateSchema } from "@/modules/keuangan/validators";
+import { cashDateSchema, trackingYearSchema } from "@/modules/keuangan/validators";
 
 export const metadata: Metadata = { title: "Keuangan" };
 
@@ -82,8 +82,8 @@ function normalizeSearch(value: unknown): string {
 
 function normalizeYear(value: unknown, fallback: number): number {
   if (typeof value !== "string" || !/^\d{4}$/.test(value)) return fallback;
-  const year = Number(value);
-  return year >= 2000 && year <= 2100 ? year : fallback;
+  const year = trackingYearSchema.safeParse(Number(value));
+  return year.success ? year.data : fallback;
 }
 
 function normalizeAmount(value: unknown): number | undefined {

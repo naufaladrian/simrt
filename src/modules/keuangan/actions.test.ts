@@ -1035,7 +1035,7 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
       readResult(await getTransaction({ id: defaultPeriod.id })).periodMonth,
     ).toBe("2026-11-01");
 
-    for (const periodMonth of ["2026-13", "0000-01"]) {
+    for (const periodMonth of ["2026-13", "0000-01", "1999-12", "2101-01"]) {
       expectFieldError(
         await createTransaction(tokenA, {
           type: "kas_rutin",
@@ -1047,6 +1047,32 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
         }),
         "periodMonth",
       );
+    }
+
+    for (const transactionDate of ["1999-12-31", "2101-01-01"]) {
+      expectFieldError(
+        await createTransaction(tokenA, {
+          type: "kas_rutin",
+          categoryId: category.id,
+          residentId: resident.id,
+          amount: 20000,
+          transactionDate,
+        }),
+        "periodMonth",
+      );
+    }
+
+    for (const periodMonth of ["2000-01", "2100-12"]) {
+      const payment = readResult(await createTransaction(tokenA, {
+        type: "kas_rutin",
+        categoryId: category.id,
+        residentId: resident.id,
+        amount: 20000,
+        transactionDate: "2026-11-05",
+        periodMonth,
+      }));
+      expect(readResult(await getTransaction({ id: payment.id })).periodMonth)
+        .toBe(`${periodMonth}-01`);
     }
 
     const incomeCategory = await createCategory(
