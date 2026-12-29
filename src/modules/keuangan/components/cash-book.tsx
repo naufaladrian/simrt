@@ -26,7 +26,7 @@ import type {
   CashTransaction,
 } from "../queries";
 import type { CashTransactionType } from "../schema";
-import type { CompactTracking as CashTrackingData } from "../tracking";
+import type { TrackingPage as CashTrackingData } from "../tracking";
 import { CashTracking } from "./cash-tracking";
 import { keuanganHref, type KeuanganTab } from "./cash-links";
 import { PlusIcon, SearchIcon } from "./icons";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useId, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useId, useState, useTransition } from "react";
 
 import { WalletIcon } from "@/components/layout/icons";
 import { cn } from "@/components/ui/cn";
@@ -9,88 +9,102 @@ import { LoadingOverlay } from "@/components/ui/loading-overlay";
 import { PendingModalLink } from "@/components/ui/url-modal-feedback";
 import { formatMonthYear, formatRupiah } from "@/lib/format";
 import type { CashCategory } from "../queries";
-import { trackingCell, type CompactTracking, type TrackingCell } from "../tracking";
-import { PAGE_SIZE } from "@/lib/pagination";
+import { trackingCell, type TrackingPage, type TrackingCell } from "../tracking";
+import { loadTrackingPage } from "../actions";
 import { usePayment } from "./payment-provider";
 import { keuanganHref } from "./cash-links";
 import { CheckIcon, SearchIcon, WarningIcon } from "./icons";
 
-type TrackingRow = CompactTracking["rows"][number];
+type TrackingRow = TrackingPage["rows"][number];
 type StatusFilter = "all" | "paid" | "unpaid";
 
 const cellBase =
   "inline-flex h-11 w-11 items-center justify-center rounded-sm border transition";
 
 export function CashTracking({
-  tracking,
+  tracking: initial,
   today,
   canAdd,
   categories,
   filters,
 }: {
-  tracking: CompactTracking;
+  tracking: TrackingPage;
   today: string;
   canAdd: boolean;
   categories: CashCategory[];
   filters: { dari: string; sampai: string; kategori: string; cari: string };
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [navigating, startTransition] = useTransition();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(1);
   const { payment, setPayment } = usePayment();
   const paidMark = useRef<HTMLSpanElement>(null);
   const target = payment && payment.categoryId === filters.kategori &&
-    payment.month.startsWith(`${tracking.year}-`) ? payment : null;
+    payment.month.startsWith(`${initial.year}-`) ? payment : null;
   const yearId = useId();
   const categoryId = useId();
+
+  const [retry, setRetry] = useState(0);
+  const focusId = target?.residentId;
+  const request = useMemo(() => ({
+    initial, categoryId: filters.kategori, page, search: query.trim(), status: statusFilter, focusId, retry,
+  }), [initial, filters.kategori, page, query, statusFilter, focusId, retry]);
+  const [response, setResponse] = useState<{
+    request: typeof request;
+    result: Awaited<ReturnType<typeof loadTrackingPage>>;
+  } | null>(null);
+  const useInitial = page === 1 && !request.search && statusFilter === "all" &&
+    (!focusId || initial.rows.some((row) => row.residentId === focusId));
+  const result = !useInitial && response?.request === request ? response.result : null;
+  const loading = !useInitial && !result;
+  const pending = navigating || loading;
+  const tracking = useInitial ? initial : result?.ok ? result.data :
+    response?.result.ok ? response.result.data : initial;
+
+  useEffect(() => {
+    if (useInitial) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const { categoryId, page, search, status, focusId } = request;
+      try {
+        const result = await loadTrackingPage({
+          year: request.initial.year, categoryId, page, search, status, focusId,
+        });
+        if (active) setResponse({ request, result });
+      } catch {
+        if (active) setResponse({ request, result: { ok: false, error: "Rekap gagal dimuat." } });
+      }
+    }, request.search && !request.focusId ? 300 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [request, useInitial]);
 
   const currentYear = Number(today.slice(0, 4));
   const availableYears = Array.from(
     new Set([currentYear + 1, currentYear, currentYear - 1, currentYear - 2, tracking.year]),
   ).sort((a, b) => b - a);
+  const { pages, page: currentPage } = tracking;
 
-  const search = query.trim().toLowerCase();
-  const filteredRows = tracking.rows.filter((row) => {
-    if (statusFilter === "paid" && !row.isLunas) return false;
-    if (statusFilter === "unpaid" && row.arrears === 0) return false;
-    if (
-      search &&
-      !`${row.residentName} ${row.residentAddress ?? ""}`
-        .toLowerCase()
-        .includes(search)
-    ) {
-      return false;
-    }
-    return true;
-  });
-
-  // Setelah melunasi tunggakan terakhir, warga mungkin keluar dari filter.
-  if (target && !target.marked) {
-    const index = filteredRows.findIndex((row) => row.residentId === target.residentId);
-    if (index < 0) {
-      if (query) setQuery("");
-      if (statusFilter !== "all") setStatusFilter("all");
-    } else {
-      const targetPage = Math.floor(index / PAGE_SIZE) + 1;
-      if (page !== targetPage) setPage(targetPage);
-    }
-  }
-
-  const pages = Math.ceil(filteredRows.length / PAGE_SIZE);
-  const currentPage = Math.min(page, pages || 1);
-  const visibleRows = filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   useEffect(() => {
     const mark = paidMark.current;
-    if (!target || target.marked || !mark) return;
+    if (!target || target.marked || !mark || loading || result?.ok === false) return;
     // Centang ini hanya dirender dari rekap server yang sudah diperbarui.
     mark.scrollIntoView({ block: "nearest", inline: "center" });
     const frame = requestAnimationFrame(() => {
-      if (mark.isConnected) setPayment({ ...target, marked: true });
+      if (!mark.isConnected) return;
+      if (tracking.resetFilters) {
+        setQuery("");
+        setStatusFilter("all");
+      }
+      setPage(tracking.page);
+      setPayment({ ...target, marked: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [target, tracking, setPayment]);
+  }, [target, tracking, setPayment, loading, result]);
 
   const hrefState = {
     tab: "kas" as const,
@@ -304,7 +318,7 @@ export function CashTracking({
               {formatRupiah(tracking.totalCollected)}
             </p>
           </div>
-          {pending ? (
+          {navigating ? (
             <LoadingOverlay label="Memuat pelacakan iuran…" />
           ) : null}
         </div>
@@ -324,7 +338,7 @@ export function CashTracking({
         </span>
         {tracking.year === currentYear && (
           <span className="text-neutral-600">
-            · Bulan ini {tracking.paidCurrentMonth}/{tracking.rows.length} warga
+            · Bulan ini {tracking.paidCurrentMonth}/{tracking.residentCount} warga
             sudah bayar
           </span>
         )}
@@ -337,10 +351,11 @@ export function CashTracking({
           />
           <input
             type="search"
+            maxLength={150}
             value={query}
             onChange={(event) => { setQuery(event.target.value); setPage(1); }}
             placeholder="Cari nama atau alamat warga"
-            aria-label="Cari nama atau alamat warga"
+            aria-label="Cari nama atau alamat warga di rekap kas rutin"
             className="min-h-11 w-full rounded-md border border-neutral-300 bg-white pr-3 pl-11 text-sm"
           />
         </div>
@@ -351,7 +366,7 @@ export function CashTracking({
         >
           {(
             [
-              ["all", `Semua (${tracking.rows.length})`],
+              ["all", `Semua (${tracking.residentCount})`],
               ["paid", `Lunas (${tracking.lunasCount})`],
               ["unpaid", `Menunggak (${tracking.arrearsCount})`],
             ] as const
@@ -374,7 +389,19 @@ export function CashTracking({
         </div>
       </div>
 
-      <div className="relative -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      {result && !result.ok && (
+        <div role="alert" className="rounded-md bg-danger-bg p-3 text-sm text-danger">
+          {result.error}{" "}
+          <button type="button" className="min-h-11 font-semibold underline"
+            onClick={() => setRetry((value) => value + 1)}>Coba lagi</button>
+        </div>
+      )}
+      {loading && <p role="status" className="text-sm text-neutral-600">Memuat rekap…</p>}
+      <div
+        hidden={result?.ok === false}
+        inert={loading}
+        className={cn("relative -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0", loading && "opacity-50")}
+      >
         <table className="w-full min-w-[860px] border-collapse text-sm">
           <caption className="sr-only">
             Riwayat pembayaran iuran kas per warga tahun {tracking.year}
@@ -408,19 +435,19 @@ export function CashTracking({
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
-            {filteredRows.length === 0 ? (
+            {tracking.rows.length === 0 ? (
               <tr>
                 <td
                   colSpan={tracking.months.length + 2}
                   className="py-10 text-center text-sm text-neutral-600"
                 >
-                  {tracking.rows.length === 0
+                  {tracking.residentCount === 0
                     ? "Belum ada warga aktif di kelompok ini."
                     : "Tidak ada warga yang sesuai filter pencarian."}
                 </td>
               </tr>
             ) : (
-              visibleRows.map((row) => (
+              tracking.rows.map((row) => (
                 <tr key={row.residentId} className="group">
                   <th
                     scope="row"
@@ -481,13 +508,13 @@ export function CashTracking({
         </table>
       </div>
 
-      {pages > 1 && (
+      {result?.ok !== false && pages > 1 && (
         <nav aria-label="Halaman rekap kas rutin" className="flex flex-wrap items-center justify-center gap-2 text-sm print:hidden">
           <button type="button" className="min-h-11 px-2 font-semibold text-brand-700 disabled:text-neutral-500"
-            disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</button>
+            disabled={loading || currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</button>
           <span aria-live="polite">{currentPage} dari {pages}</span>
           <button type="button" className="min-h-11 px-2 font-semibold text-brand-700 disabled:text-neutral-500"
-            disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}>Berikutnya</button>
+            disabled={loading || currentPage === pages} onClick={() => setPage(currentPage + 1)}>Berikutnya</button>
         </nav>
       )}
 

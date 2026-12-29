@@ -29,6 +29,7 @@ import {
   createCashTransaction,
   exportCashReportCsv,
   exportCashReportXlsx,
+  loadTrackingPage,
   updateCashCategory,
 } from "./actions";
 import {
@@ -2362,5 +2363,56 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     expect(last.hasNext).toBe(false);
     expect(last.rows).toHaveLength(1);
     expect(new Set([...first.rows, ...last.rows].map(row => row.id)).size).toBe(26);
+  });
+
+  it("memfilter dan membagi rekap tanpa mengubah ringkasan atau batas kelompok", async () => {
+    const category = await addCategory(orgA, groupA, "kas_rutin");
+    const search = "Gang 100%_Uji";
+    const scope = groupScoped(orgA, groupA);
+    await connection.db.insert(residents).values(Array.from({ length: 26 }, () =>
+      scope.values(residents, { name: "Nama Sama", age: 32, address: search }),
+    ));
+    const input = { year: 2024, categoryId: category.id, search };
+    const first = readResult(await loadTrackingPage(input));
+    const last = readResult(await loadTrackingPage({ ...input, page: 99 }));
+    expect(first).toMatchObject({ pages: 2, page: 1, lunasCount: 0, arrearsCount: 0 });
+    expect(first.rows).toHaveLength(25);
+    expect(last.page).toBe(2);
+    expect(last.rows).toHaveLength(1);
+    expect(new Set([...first.rows, ...last.rows].map(row => row.residentId)).size).toBe(26);
+
+    const focusId = last.rows[0].residentId;
+    for (const amount of [5000, 10000, 20000]) {
+      const payment = readResult(await createTransaction(tokenA, {
+        type: "kas_rutin", categoryId: category.id, residentId: focusId,
+        transactionDate: "2025-01-02", periodMonth: "2024-12", amount,
+      }));
+      if (amount === 20000) {
+        readResult(await cancelCashTransaction({ id: payment.id, reason: "Salah nominal" }));
+      }
+    }
+    const unpaid = readResult(await loadTrackingPage({ ...input, status: "unpaid" }));
+    expect(unpaid.rows).toHaveLength(25);
+    expect(unpaid).toMatchObject({
+      totalCollected: 15000, nominal: 10000, transactionCount: 2,
+      lunasCount: 1, arrearsCount: first.residentCount - 1, pages: 1,
+      startMonth: "2024-12", startSource: "transaction",
+    });
+    const paid = readResult(await loadTrackingPage({ ...input, status: "paid" }));
+    expect(paid.rows).toHaveLength(1);
+    expect(paid.rows[0].payments[11]).toBe(15000);
+    expect(readResult(await loadTrackingPage({ ...input, focusId })).page).toBe(2);
+    const focused = readResult(await loadTrackingPage({ ...input, focusId, status: "unpaid" }));
+    expect(focused.resetFilters).toBe(true);
+    expect(focused.rows.some(row => row.residentId === focusId)).toBe(true);
+    expect(readResult(await loadTrackingPage({ ...input, search: "Tidak cocok" })))
+      .toMatchObject({ rows: [], totalCollected: 15000, pages: 0 });
+    for (const token of [tokenOther, tokenGroupB]) {
+      cookie.value = token;
+      expect(readResult(await loadTrackingPage({ ...input, focusId })))
+        .toMatchObject({ rows: [], totalCollected: 0, residentCount: 0 });
+    }
+    cookie.value = tokenNoAccess;
+    await expect(loadTrackingPage(input)).resolves.toMatchObject(forbidden);
   });
 });

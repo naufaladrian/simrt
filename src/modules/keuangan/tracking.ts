@@ -247,3 +247,10 @@ export function compactTracking(tracking: CashTracking) {
 }
 
 export type CompactTracking = ReturnType<typeof compactTracking>;
+
+export type TrackingPage = CompactTracking & {
+  residentCount: number;
+  page: number;
+  pages: number;
+  resetFilters: boolean;
+};

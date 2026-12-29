@@ -23,14 +23,12 @@ import {
   getCashReport,
   getCashSummary,
   getTransaction,
-  listActiveResidents,
   listCashCategories,
   listResidentOptions,
-  listTrackingTransactions,
   listTransactionPage,
 } from "@/modules/keuangan/queries";
 import type { CashTransactionType } from "@/modules/keuangan/schema";
-import { buildCashTracking, compactTracking, type CashTracking as CashTrackingData } from "@/modules/keuangan/tracking";
+import { getTrackingPage } from "@/modules/keuangan/tracking-page";
 import { cashDateSchema, trackingYearSchema } from "@/modules/keuangan/validators";
 
 export const metadata: Metadata = { title: "Keuangan" };
@@ -198,8 +196,7 @@ export default async function KeuanganPage({
     residentsResult,
     detailResult,
     trackingCategory,
-    trackingResidentsResult,
-    trackingTransactionsResult,
+    trackingResult,
   ] = await Promise.all([
     getCashOrganizationName({}),
     getCashSummary({}),
@@ -226,11 +223,8 @@ export default async function KeuanganPage({
       : Promise.resolve(null),
     trackingCategoryPromise,
     trackingCategoryPromise.then((category) =>
-      category ? optionsPromise ?? listActiveResidents({}) : null,
-    ),
-    trackingCategoryPromise.then((category) =>
       category
-        ? listTrackingTransactions({ year: trackingYear, categoryId: category.id })
+        ? getTrackingPage({ year: trackingYear, categoryId: category.id })
         : null,
     ),
   ]);
@@ -248,29 +242,8 @@ export default async function KeuanganPage({
   const orgName = orgNameResult.ok ? orgNameResult.data : "RT";
   const headerTitle = `Keuangan ${orgName}`;
   const headerDescription = `Kelola iuran, pemasukan, pengeluaran, dan laporan kas ${groupName}.`;
-  let tracking: CashTrackingData | null = null;
-  let trackingError: string | null = null;
-  if (trackingCategory) {
-    if (trackingResidentsResult && !trackingResidentsResult.ok) {
-      trackingError = resultMessage(trackingResidentsResult);
-    } else if (
-      trackingTransactionsResult &&
-      !trackingTransactionsResult.ok
-    ) {
-      trackingError = resultMessage(trackingTransactionsResult);
-    } else if (
-      trackingResidentsResult?.ok &&
-      trackingTransactionsResult?.ok
-    ) {
-      tracking = buildCashTracking({
-        year: trackingYear,
-        today,
-        residents: trackingResidentsResult.data,
-        transactions: trackingTransactionsResult.data,
-        startMonth: trackingCategory.metadata.duesStartMonth,
-      });
-    }
-  }
+  const tracking = trackingResult?.ok ? trackingResult.data : null;
+  const trackingError = trackingResult && !trackingResult.ok ? resultMessage(trackingResult) : null;
 
   if (!summaryResult.ok) {
     return (
@@ -351,7 +324,7 @@ export default async function KeuanganPage({
         canArchive={canArchive}
         canExport={canExport}
         today={today}
-        tracking={tracking ? compactTracking(tracking) : null}
+        tracking={tracking}
         trackingCategory={trackingCategory}
         trackingError={trackingError}
         trackingYear={trackingYear}

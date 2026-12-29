@@ -142,6 +142,13 @@ export const trackingTransactionListSchema = z.object({
   year: trackingYearSchema,
 });
 
+export const trackingPageSchema = trackingTransactionListSchema.extend({
+  page: pageSchema,
+  search: z.string().trim().max(150, "Pencarian maksimal 150 karakter.").default(""),
+  status: z.enum(["all", "paid", "unpaid"]).default("all"),
+  focusId: z.uuid().optional(),
+});
+
 export const cancelTransactionSchema = transactionIdSchema.extend({
   reason: requiredText(
     "Alasan pembatalan wajib diisi.",

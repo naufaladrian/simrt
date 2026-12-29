@@ -17,6 +17,7 @@ import {
   type CashExportFile,
   type CashExportFormat,
 } from "./export";
+import { getTrackingPage } from "./tracking-page";
 import { listCashExportTransactions } from "./queries";
 import type { CashCategoryMetadata, CashTransactionType } from "./schema";
 import {
@@ -518,4 +519,8 @@ export async function exportCashReportCsv(input: unknown) {
 
 export async function exportCashReportXlsx(input: unknown) {
   return exportXlsxAction(input);
+}
+
+export async function loadTrackingPage(input: unknown) {
+  return getTrackingPage(input);
 }
