@@ -37,6 +37,7 @@ export function CashTracking({
   const router = useRouter();
   const [navigating, startTransition] = useTransition();
   const [query, setQuery] = useState("");
+  const previousQuery = useRef("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [page, setPage] = useState(1);
   const { payment, setPayment } = usePayment();
@@ -64,6 +65,8 @@ export function CashTracking({
     response?.result.ok ? response.result.data : initial;
 
   useEffect(() => {
+    const queryChanged = previousQuery.current !== query;
+    previousQuery.current = query;
     if (useInitial) return;
     let active = true;
     const timer = setTimeout(async () => {
@@ -76,12 +79,12 @@ export function CashTracking({
       } catch {
         if (active) setResponse({ request, result: { ok: false, error: "Rekap gagal dimuat." } });
       }
-    }, request.search && !request.focusId ? 300 : 0);
+    }, queryChanged && request.search && !request.focusId ? 300 : 0);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [request, useInitial]);
+  }, [query, request, useInitial]);
 
   const currentYear = Number(today.slice(0, 4));
   const availableYears = Array.from(
