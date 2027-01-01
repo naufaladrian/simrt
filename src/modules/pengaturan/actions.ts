@@ -3,10 +3,10 @@
 import "server-only";
 
 import { eq } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 import { organizations } from "@/db/schema";
 import { secureAction } from "@/lib/action";
-import type { ActionResult } from "@/lib/errors";
+import { revalidateAfterWrite } from "@/lib/revalidation";
+import { DomainError, mapDomainError } from "@/lib/errors";
 import {
   containsRawHtml,
   emptySettingsSchema,
@@ -20,41 +20,12 @@ const RULES_EMPTY_MESSAGE =
   "Tata tertib masih kosong. Isi draf terlebih dahulu sebelum dipublikasikan.";
 const RULES_NOT_PUBLISHED_MESSAGE = "Tata tertib belum dipublikasikan.";
 
-class SettingsDomainError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "SettingsDomainError";
-    this.code = code;
-  }
-}
-
-function mapSettingsError(error: unknown) {
-  if (error instanceof SettingsDomainError) {
-    return { error: error.message, code: error.code };
-  }
-
-  return null;
-}
-
-async function revalidateAfterWrite<T>(
-  result: ActionResult<T>,
-): Promise<ActionResult<T>> {
-  if (result.ok) {
-    revalidatePath("/pengaturan");
-    revalidatePath("/");
-  }
-
-  return result;
-}
-
 const saveOrganizationProfileAction = secureAction({
   kind: "write",
   module: "pengaturan",
   action: "ubah",
   schema: organizationProfileSchema,
-  mapError: mapSettingsError,
+  mapError: mapDomainError,
   audit: {
     action: "pengaturan.profil.simpan",
     entityType: "organization",
@@ -87,7 +58,7 @@ const saveOrganizationProfileAction = secureAction({
       });
 
     if (!row) {
-      throw new SettingsDomainError(
+      throw new DomainError(
         "NOT_FOUND",
         ORGANIZATION_NOT_FOUND_MESSAGE,
       );
@@ -102,7 +73,7 @@ const saveRulesDraftAction = secureAction({
   module: "pengaturan",
   action: "ubah",
   schema: rulesDraftSchema,
-  mapError: mapSettingsError,
+  mapError: mapDomainError,
   audit: {
     action: "pengaturan.tata_tertib.simpan_draf",
     entityType: "organization",
@@ -123,7 +94,7 @@ const saveRulesDraftAction = secureAction({
       });
 
     if (!row) {
-      throw new SettingsDomainError(
+      throw new DomainError(
         "NOT_FOUND",
         ORGANIZATION_NOT_FOUND_MESSAGE,
       );
@@ -145,7 +116,7 @@ const publishRulesAction = secureAction({
   module: "pengaturan",
   action: "publikasi",
   schema: emptySettingsSchema,
-  mapError: mapSettingsError,
+  mapError: mapDomainError,
   audit: {
     action: "pengaturan.tata_tertib.publikasi",
     entityType: "organization",
@@ -164,7 +135,7 @@ const publishRulesAction = secureAction({
       .for("update");
 
     if (!current) {
-      throw new SettingsDomainError(
+      throw new DomainError(
         "NOT_FOUND",
         ORGANIZATION_NOT_FOUND_MESSAGE,
       );
@@ -173,18 +144,18 @@ const publishRulesAction = secureAction({
     const draft = current.rulesDraft.trim();
 
     if (draft.length === 0) {
-      throw new SettingsDomainError("RULES_EMPTY", RULES_EMPTY_MESSAGE);
+      throw new DomainError("RULES_EMPTY", RULES_EMPTY_MESSAGE);
     }
 
     if (draft.length > MAX_RULES_LENGTH) {
-      throw new SettingsDomainError(
+      throw new DomainError(
         "RULES_TOO_LONG",
         `Tata tertib maksimal ${MAX_RULES_LENGTH} karakter.`,
       );
     }
 
     if (containsRawHtml(draft)) {
-      throw new SettingsDomainError(
+      throw new DomainError(
         "HTML_NOT_ALLOWED",
         "Tata tertib tidak boleh berisi HTML.",
       );
@@ -210,7 +181,7 @@ const unpublishRulesAction = secureAction({
   module: "pengaturan",
   action: "publikasi",
   schema: emptySettingsSchema,
-  mapError: mapSettingsError,
+  mapError: mapDomainError,
   audit: {
     action: "pengaturan.tata_tertib.tarik_publikasi",
     entityType: "organization",
@@ -225,14 +196,14 @@ const unpublishRulesAction = secureAction({
       .for("update");
 
     if (!current) {
-      throw new SettingsDomainError(
+      throw new DomainError(
         "NOT_FOUND",
         ORGANIZATION_NOT_FOUND_MESSAGE,
       );
     }
 
     if (current.rulesPublished === null) {
-      throw new SettingsDomainError(
+      throw new DomainError(
         "NOT_PUBLISHED",
         RULES_NOT_PUBLISHED_MESSAGE,
       );
@@ -248,17 +219,17 @@ const unpublishRulesAction = secureAction({
 });
 
 export async function saveOrganizationProfile(input: unknown) {
-  return revalidateAfterWrite(await saveOrganizationProfileAction(input));
+  return revalidateAfterWrite(await saveOrganizationProfileAction(input), "/pengaturan", "/");
 }
 
 export async function saveRulesDraft(input: unknown) {
-  return revalidateAfterWrite(await saveRulesDraftAction(input));
+  return revalidateAfterWrite(await saveRulesDraftAction(input), "/pengaturan", "/");
 }
 
 export async function publishRules(input: unknown) {
-  return revalidateAfterWrite(await publishRulesAction(input));
+  return revalidateAfterWrite(await publishRulesAction(input), "/pengaturan", "/");
 }
 
 export async function unpublishRules(input: unknown) {
-  return revalidateAfterWrite(await unpublishRulesAction(input));
+  return revalidateAfterWrite(await unpublishRulesAction(input), "/pengaturan", "/");
 }

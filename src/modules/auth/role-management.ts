@@ -2,6 +2,7 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import { secureAction } from "@/lib/action";
+import { DomainError, mapDomainError, uniqueViolationConstraint } from "@/lib/errors";
 import type { PermissionAction, PermissionModule } from "@/lib/permissions";
 import { groupScoped } from "@/lib/scope";
 import { isDefaultRoleName } from "./default-roles";
@@ -42,53 +43,12 @@ export type GroupRolePermissionData = {
   action: PermissionAction;
 };
 
-class RoleManagementError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-  ) {
-    super(message);
-    this.name = "RoleManagementError";
-  }
-}
-
-function databaseErrorValue(
-  error: unknown,
-  property: "code" | "constraint",
-): string | undefined {
-  let current: unknown = error;
-
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (typeof current !== "object" || current === null) {
-      return undefined;
-    }
-
-    const value = (current as Record<string, unknown>)[property];
-    if (typeof value === "string") {
-      return value;
-    }
-
-    current = (current as { cause?: unknown }).cause;
-  }
-
-  return undefined;
-}
-
-function uniqueViolationConstraint(error: unknown): string | null {
-  if (databaseErrorValue(error, "code") !== "23505") {
-    return null;
-  }
-
-  return databaseErrorValue(error, "constraint") ?? null;
-}
-
 function mapRoleManagementError(error: unknown): {
   error: string;
   code: string;
 } | null {
-  if (error instanceof RoleManagementError) {
-    return { error: error.message, code: error.code };
-  }
+  const domainError = mapDomainError(error);
+  if (domainError) return domainError;
 
   if (uniqueViolationConstraint(error) === ROLE_NAME_UNIQUE_CONSTRAINT) {
     return { error: ROLE_NAME_TAKEN_MESSAGE, code: "ROLE_NAME_TAKEN" };
@@ -108,7 +68,7 @@ async function requireSuperAdmin(
   });
 
   if (!allowed) {
-    throw new RoleManagementError(FORBIDDEN_MESSAGE, "FORBIDDEN");
+    throw new DomainError("FORBIDDEN", FORBIDDEN_MESSAGE);
   }
 }
 
@@ -120,14 +80,14 @@ type EditableRole = {
 
 function assertMutableRole(role: EditableRole): void {
   if (role.isDefaultAdmin) {
-    throw new RoleManagementError(
-      PROTECTED_SUPER_ADMIN_MESSAGE,
+    throw new DomainError(
       "PROTECTED_ROLE",
+      PROTECTED_SUPER_ADMIN_MESSAGE,
     );
   }
 
   if (role.archivedAt !== null) {
-    throw new RoleManagementError(ROLE_ARCHIVED_MESSAGE, "ROLE_ARCHIVED");
+    throw new DomainError("ROLE_ARCHIVED", ROLE_ARCHIVED_MESSAGE);
   }
 }
 
@@ -137,9 +97,9 @@ function assertUpdatableRole(role: EditableRole, nextName: string): void {
   // Nama peran bawaan dipakai untuk mengenali templat, jadi hanya izinnya
   // yang boleh diubah.
   if (isDefaultRoleName(role.name) && nextName !== role.name) {
-    throw new RoleManagementError(
-      DEFAULT_ROLE_NAME_LOCKED_MESSAGE,
+    throw new DomainError(
       "DEFAULT_ROLE_NAME_LOCKED",
+      DEFAULT_ROLE_NAME_LOCKED_MESSAGE,
     );
   }
 }
@@ -148,9 +108,9 @@ function assertArchivableRole(role: EditableRole): void {
   assertMutableRole(role);
 
   if (isDefaultRoleName(role.name)) {
-    throw new RoleManagementError(
-      DEFAULT_ROLE_ARCHIVE_MESSAGE,
+    throw new DomainError(
       "DEFAULT_ROLE_READONLY",
+      DEFAULT_ROLE_ARCHIVE_MESSAGE,
     );
   }
 }
@@ -264,7 +224,7 @@ export const updateGroupRole = secureAction<
       .for("update");
 
     if (!existing) {
-      throw new RoleManagementError(ROLE_NOT_FOUND_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", ROLE_NOT_FOUND_MESSAGE);
     }
 
     assertUpdatableRole(existing, input.name);
@@ -348,7 +308,7 @@ export const archiveGroupRole = secureAction<
       .for("update");
 
     if (!existing) {
-      throw new RoleManagementError(ROLE_NOT_FOUND_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", ROLE_NOT_FOUND_MESSAGE);
     }
 
     assertArchivableRole(existing);
@@ -360,7 +320,7 @@ export const archiveGroupRole = secureAction<
       .limit(1);
 
     if (inUse) {
-      throw new RoleManagementError(ROLE_IN_USE_MESSAGE, "ROLE_IN_USE");
+      throw new DomainError("ROLE_IN_USE", ROLE_IN_USE_MESSAGE);
     }
 
     const archiveReason = input.reason ?? DEFAULT_ARCHIVE_REASON;
@@ -371,7 +331,7 @@ export const archiveGroupRole = secureAction<
       .returning({ id: roles.id });
 
     if (!archived) {
-      throw new RoleManagementError(ROLE_NOT_FOUND_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", ROLE_NOT_FOUND_MESSAGE);
     }
 
     return {

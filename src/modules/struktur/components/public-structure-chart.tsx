@@ -1,13 +1,10 @@
 import { cn } from "@/components/ui/cn";
+import { CHART_CARD_WIDTH, layoutChart } from "../chart-layout";
 import type {
   PublicStructureNode,
   PublicStructureSnapshot,
 } from "../publication";
 import type { StructurePosition } from "../types";
-import {
-  CHART_CARD_WIDTH,
-  layoutChart,
-} from "./structure-board";
 import styles from "./structure-chart.module.css";
 
 const PUBLIC_CHART_CARD_HEIGHT = 112;

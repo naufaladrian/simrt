@@ -1,3 +1,5 @@
+import type { CashTransactionType } from "../schema";
+
 export type KeuanganTab =
   | "kas"
   | "pemasukan"
@@ -42,4 +44,11 @@ export function keuanganHref(state: KeuanganHrefState): string {
 
   const value = query.toString();
   return value ? `/keuangan?${value}` : "/keuangan";
+}
+
+export function tabToListType(tab: KeuanganTab): CashTransactionType | null {
+  if (tab === "kas") return "kas_rutin";
+  if (tab === "pemasukan") return "income";
+  if (tab === "pengeluaran") return "expense";
+  return null;
 }

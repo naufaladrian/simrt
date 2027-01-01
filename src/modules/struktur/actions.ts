@@ -3,7 +3,6 @@
 import "server-only";
 
 import { eq, isNull } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 import type { Database, DbTransaction } from "@/db";
 import {
   periods,
@@ -12,9 +11,9 @@ import {
   structurePublications,
 } from "@/db/schema";
 import { secureAction } from "@/lib/action";
-import type { ActionResult } from "@/lib/errors";
+import { DomainError, mapDomainError } from "@/lib/errors";
+import { revalidateAfterWrite } from "@/lib/revalidation";
 import { groupScoped } from "@/lib/scope";
-import { DomainError, mapDomainError } from "./domain-error";
 import { findManualLayerIssues } from "./layers";
 import { buildPublicStructureSnapshot } from "./publication";
 import {
@@ -34,27 +33,6 @@ type PositionIdRow = { id: string };
 const PERIOD_NOT_FOUND = "Periode tidak ditemukan.";
 const POSITION_NOT_FOUND = "Jabatan tidak ditemukan.";
 const NEW_POSITION_ID = "__new_position__";
-
-async function revalidateAfterWrite<T>(
-  result: ActionResult<T>,
-): Promise<ActionResult<T>> {
-  if (result.ok) {
-    revalidatePath("/struktur");
-  }
-
-  return result;
-}
-
-async function revalidateAfterPublication<T>(
-  result: ActionResult<T>,
-): Promise<ActionResult<T>> {
-  if (result.ok) {
-    revalidatePath("/struktur");
-    revalidatePath("/");
-  }
-
-  return result;
-}
 
 async function lockPeriod(
   db: DbExecutor,
@@ -778,33 +756,33 @@ const unpublishStructureAction = secureAction({
 });
 
 export async function publishStructure(input: unknown) {
-  return revalidateAfterPublication(await publishStructureAction(input));
+  return revalidateAfterWrite(await publishStructureAction(input), "/struktur", "/");
 }
 
 export async function unpublishStructure(input: unknown) {
-  return revalidateAfterPublication(await unpublishStructureAction(input));
+  return revalidateAfterWrite(await unpublishStructureAction(input), "/struktur", "/");
 }
 
 export async function createPeriod(input: unknown) {
-  return revalidateAfterWrite(await createPeriodAction(input));
+  return revalidateAfterWrite(await createPeriodAction(input), "/struktur");
 }
 
 export async function updatePeriod(input: unknown) {
-  return revalidateAfterWrite(await updatePeriodAction(input));
+  return revalidateAfterWrite(await updatePeriodAction(input), "/struktur");
 }
 
 export async function createPosition(input: unknown) {
-  return revalidateAfterWrite(await createPositionAction(input));
+  return revalidateAfterWrite(await createPositionAction(input), "/struktur");
 }
 
 export async function updatePosition(input: unknown) {
-  return revalidateAfterWrite(await updatePositionAction(input));
+  return revalidateAfterWrite(await updatePositionAction(input), "/struktur");
 }
 
 export async function assignPositionHolder(input: unknown) {
-  return revalidateAfterWrite(await assignPositionHolderAction(input));
+  return revalidateAfterWrite(await assignPositionHolderAction(input), "/struktur");
 }
 
 export async function archivePosition(input: unknown) {
-  return revalidateAfterWrite(await archivePositionAction(input));
+  return revalidateAfterWrite(await archivePositionAction(input), "/struktur");
 }

@@ -3,11 +3,11 @@
 import "server-only";
 
 import { eq, isNotNull, isNull } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 import { activities } from "@/db/schema";
 import { secureAction } from "@/lib/action";
-import type { ActionResult } from "@/lib/errors";
+import { DomainError, mapDomainError } from "@/lib/errors";
 import { can, getSessionPermissions } from "@/lib/permissions";
+import { revalidateAfterWrite } from "@/lib/revalidation";
 import { groupScoped } from "@/lib/scope";
 import {
   activityFormSchema,
@@ -18,37 +18,7 @@ import {
 
 type ActivityIdRow = { id: string };
 
-class DomainError extends Error {
-  code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "DomainError";
-    this.code = code;
-  }
-}
-
-function mapDomainError(error: unknown) {
-  if (error instanceof DomainError) {
-    return { error: error.message, code: error.code };
-  }
-
-  return null;
-}
-
 const NOT_FOUND_MESSAGE = "Kegiatan tidak ditemukan.";
-
-async function revalidateAfterWrite<T>(
-  result: ActionResult<T>,
-): Promise<ActionResult<T>> {
-  if (result.ok) {
-    revalidatePath("/kegiatan");
-    revalidatePath("/beranda");
-    revalidatePath("/");
-  }
-
-  return result;
-}
 
 const createActivityAction = secureAction({
   kind: "write",
@@ -240,21 +210,21 @@ const archiveActivityAction = secureAction({
 });
 
 export async function createActivity(input: unknown) {
-  return revalidateAfterWrite(await createActivityAction(input));
+  return revalidateAfterWrite(await createActivityAction(input), "/kegiatan", "/beranda", "/");
 }
 
 export async function updateActivity(input: unknown) {
-  return revalidateAfterWrite(await updateActivityAction(input));
+  return revalidateAfterWrite(await updateActivityAction(input), "/kegiatan", "/beranda", "/");
 }
 
 export async function publishActivity(input: unknown) {
-  return revalidateAfterWrite(await publishActivityAction(input));
+  return revalidateAfterWrite(await publishActivityAction(input), "/kegiatan", "/beranda", "/");
 }
 
 export async function unpublishActivity(input: unknown) {
-  return revalidateAfterWrite(await unpublishActivityAction(input));
+  return revalidateAfterWrite(await unpublishActivityAction(input), "/kegiatan", "/beranda", "/");
 }
 
 export async function archiveActivity(input: unknown) {
-  return revalidateAfterWrite(await archiveActivityAction(input));
+  return revalidateAfterWrite(await archiveActivityAction(input), "/kegiatan", "/beranda", "/");
 }

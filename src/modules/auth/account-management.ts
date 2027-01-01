@@ -3,12 +3,12 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
 import { secureAction } from "@/lib/action";
+import { DomainError, mapDomainError, uniqueViolationConstraint } from "@/lib/errors";
 import { can, loadPermissions } from "@/lib/permissions";
 import { groupScoped } from "@/lib/scope";
 import {
   assertNotLastSuperAdmin,
   isActiveSuperAdmin,
-  LastSuperAdminError,
   revokeUser,
 } from "./guards";
 import { hashPassword } from "./password";
@@ -40,57 +40,12 @@ const ROLE_NOT_FOUND_MESSAGE = "Peran tidak ditemukan atau sudah diarsipkan.";
 const ALREADY_DISABLED_MESSAGE = "Akun sudah dinonaktifkan.";
 const CREDENTIAL_FORBIDDEN_MESSAGE = "Anda tidak berwenang mengelola kredensial akun ini.";
 
-class AccountManagementError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-  ) {
-    super(message);
-    this.name = "AccountManagementError";
-  }
-}
-
-function databaseErrorValue(
-  error: unknown,
-  property: "code" | "constraint",
-): string | undefined {
-  let current: unknown = error;
-
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (typeof current !== "object" || current === null) {
-      return undefined;
-    }
-
-    const value = (current as Record<string, unknown>)[property];
-    if (typeof value === "string") {
-      return value;
-    }
-
-    current = (current as { cause?: unknown }).cause;
-  }
-
-  return undefined;
-}
-
-function uniqueViolationConstraint(error: unknown): string | null {
-  if (databaseErrorValue(error, "code") !== "23505") {
-    return null;
-  }
-
-  return databaseErrorValue(error, "constraint") ?? null;
-}
-
 function mapAccountManagementError(error: unknown): {
   error: string;
   code: string;
 } | null {
-  if (error instanceof AccountManagementError) {
-    return { error: error.message, code: error.code };
-  }
-
-  if (error instanceof LastSuperAdminError) {
-    return { error: error.message, code: error.code };
-  }
+  const domainError = mapDomainError(error);
+  if (domainError) return domainError;
 
   if (uniqueViolationConstraint(error) === USER_USERNAME_UNIQUE_CONSTRAINT) {
     return { error: USERNAME_TAKEN_MESSAGE, code: "USERNAME_TAKEN" };
@@ -110,7 +65,7 @@ async function requireSuperAdmin(
   });
 
   if (!allowed) {
-    throw new AccountManagementError(FORBIDDEN_MESSAGE, "FORBIDDEN");
+    throw new DomainError("FORBIDDEN", FORBIDDEN_MESSAGE);
   }
 }
 
@@ -160,13 +115,13 @@ export const createGroupAccount = secureAction<
       .for("update");
 
     if (!role) {
-      throw new AccountManagementError(ROLE_NOT_FOUND_MESSAGE, "ROLE_NOT_FOUND");
+      throw new DomainError("ROLE_NOT_FOUND", ROLE_NOT_FOUND_MESSAGE);
     }
 
     const username = normalizeUsername(input.username);
 
     if (!username) {
-      throw new AccountManagementError("Username tidak valid.", "VALIDATION");
+      throw new DomainError("VALIDATION", "Username tidak valid.");
     }
 
     const passwordHash = await hashPassword(input.password);
@@ -237,7 +192,7 @@ export const changeGroupAccountRole = secureAction<
       .limit(1);
 
     if (!account) {
-      throw new AccountManagementError(ACCOUNT_NOT_FOUND_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", ACCOUNT_NOT_FOUND_MESSAGE);
     }
 
     const [role] = await db
@@ -254,7 +209,7 @@ export const changeGroupAccountRole = secureAction<
       .for("update");
 
     if (!role) {
-      throw new AccountManagementError(ROLE_NOT_FOUND_MESSAGE, "ROLE_NOT_FOUND");
+      throw new DomainError("ROLE_NOT_FOUND", ROLE_NOT_FOUND_MESSAGE);
     }
 
     const data = {
@@ -283,7 +238,7 @@ export const changeGroupAccountRole = secureAction<
       .returning({ id: users.id });
 
     if (!updated) {
-      throw new AccountManagementError(ACCOUNT_NOT_FOUND_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", ACCOUNT_NOT_FOUND_MESSAGE);
     }
 
     return data;
@@ -333,13 +288,13 @@ export const disableGroupAccount = secureAction<
       .limit(1);
 
     if (!account) {
-      throw new AccountManagementError(ACCOUNT_NOT_FOUND_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", ACCOUNT_NOT_FOUND_MESSAGE);
     }
 
     if (account.status === "disabled") {
-      throw new AccountManagementError(
-        ALREADY_DISABLED_MESSAGE,
+      throw new DomainError(
         "ALREADY_DISABLED",
+        ALREADY_DISABLED_MESSAGE,
       );
     }
 
@@ -379,7 +334,7 @@ async function assertCanManageCredentials(
     .limit(1);
 
   if (!targetRole || (targetRole.isDefaultAdmin && !actorIsSuperAdmin)) {
-    throw new AccountManagementError(CREDENTIAL_FORBIDDEN_MESSAGE, "FORBIDDEN");
+    throw new DomainError("FORBIDDEN", CREDENTIAL_FORBIDDEN_MESSAGE);
   }
 
   if (actorIsSuperAdmin) return;
@@ -397,7 +352,7 @@ async function assertCanManageCredentials(
   for (const [module, actions] of Object.entries(targetPermissions.modules)) {
     for (const action of actions) {
       if (!can(actorPermissions, module as keyof typeof actorPermissions.modules, action)) {
-        throw new AccountManagementError(CREDENTIAL_FORBIDDEN_MESSAGE, "FORBIDDEN");
+        throw new DomainError("FORBIDDEN", CREDENTIAL_FORBIDDEN_MESSAGE);
       }
     }
   }
@@ -417,7 +372,7 @@ async function findCredentialTarget(
     .where(groupScoped(orgId, groupId).where(users, eq(users.id, userId)))
     .limit(1)
     .for("update");
-  if (!account) throw new AccountManagementError(ACCOUNT_NOT_FOUND_MESSAGE, "NOT_FOUND");
+  if (!account) throw new DomainError("NOT_FOUND", ACCOUNT_NOT_FOUND_MESSAGE);
   return account;
 }
 
@@ -433,7 +388,7 @@ export const updateGroupAccountUsername = secureAction<
     const account = await findCredentialTarget(db, orgId, groupId, input.userId);
     await assertCanManageCredentials(db, session, account.roleId);
     const username = normalizeUsername(input.username);
-    if (!username) throw new AccountManagementError("Username tidak valid.", "VALIDATION");
+    if (!username) throw new DomainError("VALIDATION", "Username tidak valid.");
     await db.update(users).set({ username }).where(groupScoped(orgId, groupId).where(users, eq(users.id, account.id)));
     await db.delete(sessions).where(and(eq(sessions.orgId, orgId), eq(sessions.userId, account.id)));
     return { userId: account.id, username, self: account.id === session.user.id };

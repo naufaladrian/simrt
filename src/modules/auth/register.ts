@@ -4,6 +4,7 @@ import { randomInt } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, type Database } from "@/db";
+import { databaseErrorValue, DomainError, uniqueViolationConstraint } from "@/lib/errors";
 import { organizationIdentitySchema } from "@/lib/organization";
 import { groupScoped, scoped } from "@/lib/scope";
 import { insertSession } from "@/lib/session";
@@ -20,7 +21,7 @@ import {
   USER_USERNAME_UNIQUE_CONSTRAINT,
   users,
 } from "./schema";
-import { generateUniqueSlug, SlugGenerationError } from "./slug";
+import { generateUniqueSlug } from "./slug";
 import { passwordSchema, usernameSchema } from "./validators";
 
 const MAX_SLUG_ATTEMPTS = 10;
@@ -80,60 +81,8 @@ export type RegisterOrganizationResult =
         | "INTERNAL";
     };
 
-class UsernameTakenError extends Error {
-  constructor() {
-    super("Username sudah digunakan");
-    this.name = "UsernameTakenError";
-  }
-}
-
-class RegistrationClosedError extends Error {
-  constructor() {
-    super("Pendaftaran organisasi sudah ditutup");
-    this.name = "RegistrationClosedError";
-  }
-}
-
-function databaseErrorValue(
-  error: unknown,
-  property: "code" | "constraint",
-): string | undefined {
-  let current: unknown = error;
-
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (typeof current !== "object" || current === null) {
-      return undefined;
-    }
-
-    const value = (current as Record<string, unknown>)[property];
-    if (typeof value === "string") {
-      return value;
-    }
-
-    current = (current as { cause?: unknown }).cause;
-  }
-
-  return undefined;
-}
-
-function databaseErrorCode(error: unknown): string | undefined {
-  return databaseErrorValue(error, "code");
-}
-
-/**
- * Mengembalikan nama constraint hanya untuk pelanggaran unik (23505), agar
- * pemanggil dapat membedakan bentrok slug, username, dan constraint lain.
- */
-function uniqueViolationConstraint(error: unknown): string | null {
-  if (databaseErrorCode(error) !== "23505") {
-    return null;
-  }
-
-  return databaseErrorValue(error, "constraint") ?? null;
-}
-
 function registrationFailure(error: unknown): RegisterOrganizationResult {
-  const code = databaseErrorCode(error);
+  const code = databaseErrorValue(error, "code");
   const errorName = error instanceof Error ? error.name : "UnknownError";
 
   console.error(
@@ -193,7 +142,7 @@ export async function registerOrganization(
           .limit(1);
 
         if (existingOrganization) {
-          throw new RegistrationClosedError();
+          throw new DomainError("REGISTRATION_CLOSED", REGISTRATION_CLOSED_MESSAGE);
         }
 
         const [existingUser] = await tx
@@ -203,7 +152,7 @@ export async function registerOrganization(
           .limit(1);
 
         if (existingUser) {
-          throw new UsernameTakenError();
+          throw new DomainError("USERNAME_TAKEN", "Username sudah digunakan");
         }
 
         const slug = await generateUniqueSlug(
@@ -318,7 +267,7 @@ export async function registerOrganization(
 
       return { ok: true, data: created };
     } catch (error) {
-      if (error instanceof RegistrationClosedError) {
+      if (error instanceof DomainError && error.code === "REGISTRATION_CLOSED") {
         return {
           ok: false,
           error: REGISTRATION_CLOSED_MESSAGE,
@@ -326,7 +275,7 @@ export async function registerOrganization(
         };
       }
 
-      if (error instanceof UsernameTakenError) {
+      if (error instanceof DomainError && error.code === "USERNAME_TAKEN") {
         return {
           ok: false,
           error: "Username sudah digunakan",
@@ -334,7 +283,7 @@ export async function registerOrganization(
         };
       }
 
-      if (error instanceof SlugGenerationError) {
+      if (error instanceof DomainError && error.code === "SLUG_CONFLICT") {
         if (attempt === MAX_SLUG_ATTEMPTS - 1) {
           return {
             ok: false,

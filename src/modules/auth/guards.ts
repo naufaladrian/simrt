@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, eq, isNull } from "drizzle-orm";
 import type { Database, DbTransaction } from "@/db";
+import { DomainError } from "@/lib/errors";
 import { groupScoped, scoped } from "@/lib/scope";
 import type { SessionUser } from "@/lib/session";
 import { auditLogs, groups, roles, sessions, users } from "./schema";
@@ -29,15 +30,6 @@ export async function isActiveSuperAdmin(
     .limit(1);
 
   return role !== undefined;
-}
-
-export class LastSuperAdminError extends Error {
-  readonly code = "LAST_SUPER_ADMIN" as const;
-
-  constructor() {
-    super("Kelompok harus memiliki minimal satu Super Admin aktif.");
-    this.name = "LastSuperAdminError";
-  }
 }
 
 /**
@@ -94,7 +86,10 @@ export async function assertNotLastSuperAdmin(
   }
 
   if (activeAdmins.length <= 1) {
-    throw new LastSuperAdminError();
+    throw new DomainError(
+      "LAST_SUPER_ADMIN",
+      "Kelompok harus memiliki minimal satu Super Admin aktif.",
+    );
   }
 }
 

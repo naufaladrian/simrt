@@ -13,7 +13,7 @@ import {
 } from "@/db/schema";
 import { secureAction } from "@/lib/action";
 import { groupScoped, scoped } from "@/lib/scope";
-import { DomainError, mapDomainError } from "./domain-error";
+import { DomainError, mapDomainError } from "@/lib/errors";
 import { getPeriodStatus, todayIsoDate } from "./period";
 import {
   parsePublicStructureSnapshot,

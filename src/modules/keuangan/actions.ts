@@ -3,11 +3,11 @@
 import "server-only";
 
 import { eq, isNull, ne, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 import { cashCategories, cashTransactions, residents } from "@/db/schema";
 import { secureAction } from "@/lib/action";
-import type { ActionResult } from "@/lib/errors";
+import { databaseErrorValue, DomainError, mapDomainError } from "@/lib/errors";
 import { can, getSessionPermissions } from "@/lib/permissions";
+import { revalidateAfterWrite } from "@/lib/revalidation";
 import { groupScoped } from "@/lib/scope";
 import {
   buildCashExportRows,
@@ -29,35 +29,11 @@ import {
   updateCategorySchema,
 } from "./validators";
 
-class DomainError extends Error {
-  code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "DomainError";
-    this.code = code;
-  }
-}
-
 type IdRow = { id: string };
 
-function databaseErrorValue(error: unknown, property: "code" | "constraint") {
-  let current: unknown = error;
-
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (typeof current !== "object" || current === null) return undefined;
-    const value = (current as Record<string, unknown>)[property];
-    if (typeof value === "string") return value;
-    current = (current as { cause?: unknown }).cause;
-  }
-
-  return undefined;
-}
-
-function mapDomainError(error: unknown) {
-  if (error instanceof DomainError) {
-    return { error: error.message, code: error.code };
-  }
+function mapCashError(error: unknown) {
+  const domainError = mapDomainError(error);
+  if (domainError) return domainError;
 
   // Ubah jenis kategori dapat balapan dengan pencatatan transaksi baru.
   // Pelanggaran FK kategori berarti kategori sudah terpakai.
@@ -75,23 +51,12 @@ function mapDomainError(error: unknown) {
   return null;
 }
 
-async function revalidateAfterWrite<T>(
-  result: ActionResult<T>,
-): Promise<ActionResult<T>> {
-  if (result.ok) {
-    revalidatePath("/keuangan");
-    revalidatePath("/beranda");
-    revalidatePath("/");
-  }
-  return result;
-}
-
 const createTransactionAction = secureAction({
   kind: "write",
   module: "keuangan",
   action: "tambah",
   schema: transactionFormSchema,
-  mapError: mapDomainError,
+  mapError: mapCashError,
   audit: {
     action: "keuangan.transaksi.tambah",
     entityType: "cash_transaction",
@@ -180,7 +145,7 @@ const cancelTransactionAction = secureAction({
   module: "keuangan",
   action: "arsip",
   schema: cancelTransactionSchema,
-  mapError: mapDomainError,
+  mapError: mapCashError,
   audit: {
     action: "keuangan.transaksi.batal",
     entityType: "cash_transaction",
@@ -232,7 +197,7 @@ const createCategoryAction = secureAction({
   module: "keuangan",
   action: "tambah",
   schema: categoryFormSchema,
-  mapError: mapDomainError,
+  mapError: mapCashError,
   audit: {
     action: "keuangan.kategori.tambah",
     entityType: "cash_category",
@@ -280,7 +245,7 @@ const updateCategoryAction = secureAction({
   module: "keuangan",
   action: "ubah",
   schema: updateCategorySchema,
-  mapError: mapDomainError,
+  mapError: mapCashError,
   audit: {
     action: "keuangan.kategori.ubah",
     entityType: "cash_category",
@@ -385,7 +350,7 @@ const archiveCategoryAction = secureAction({
   module: "keuangan",
   action: "arsip",
   schema: archiveCategorySchema,
-  mapError: mapDomainError,
+  mapError: mapCashError,
   audit: {
     action: "keuangan.kategori.arsip",
     entityType: "cash_category",
@@ -476,7 +441,7 @@ function createExportReportAction(format: CashExportFormat) {
     module: "keuangan",
     action: "ekspor",
     schema: reportSchema,
-    mapError: mapDomainError,
+    mapError: mapCashError,
     async handler({ db, orgId, groupId, input, session }) {
       return buildCashReportExport(
         db,
@@ -494,23 +459,23 @@ const exportCsvAction = createExportReportAction("csv");
 const exportXlsxAction = createExportReportAction("xlsx");
 
 export async function createCashTransaction(input: unknown) {
-  return revalidateAfterWrite(await createTransactionAction(input));
+  return revalidateAfterWrite(await createTransactionAction(input), "/keuangan", "/beranda", "/");
 }
 
 export async function cancelCashTransaction(input: unknown) {
-  return revalidateAfterWrite(await cancelTransactionAction(input));
+  return revalidateAfterWrite(await cancelTransactionAction(input), "/keuangan", "/beranda", "/");
 }
 
 export async function createCashCategory(input: unknown) {
-  return revalidateAfterWrite(await createCategoryAction(input));
+  return revalidateAfterWrite(await createCategoryAction(input), "/keuangan", "/beranda", "/");
 }
 
 export async function updateCashCategory(input: unknown) {
-  return revalidateAfterWrite(await updateCategoryAction(input));
+  return revalidateAfterWrite(await updateCategoryAction(input), "/keuangan", "/beranda", "/");
 }
 
 export async function archiveCashCategory(input: unknown) {
-  return revalidateAfterWrite(await archiveCategoryAction(input));
+  return revalidateAfterWrite(await archiveCategoryAction(input), "/keuangan", "/beranda", "/");
 }
 
 export async function exportCashReportCsv(input: unknown) {

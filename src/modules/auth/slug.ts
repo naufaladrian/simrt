@@ -2,6 +2,7 @@ import "server-only";
 
 import { eq } from "drizzle-orm";
 import type { DbTransaction } from "@/db";
+import { DomainError } from "@/lib/errors";
 import { organizations } from "./schema";
 
 // Slug yang tidak boleh dipakai agar tidak bertabrakan dengan rute aplikasi.
@@ -29,13 +30,6 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
 ]);
 
 const MAX_SLUG_ATTEMPTS = 20;
-
-export class SlugGenerationError extends Error {
-  constructor() {
-    super("Tidak dapat membuat alamat halaman unik. Coba nama lain.");
-    this.name = "SlugGenerationError";
-  }
-}
 
 /**
  * Mengubah teks menjadi slug: huruf kecil, hanya a-z0-9 dan strip, tanpa strip
@@ -88,5 +82,8 @@ export async function generateUniqueSlug(
     }
   }
 
-  throw new SlugGenerationError();
+  throw new DomainError(
+    "SLUG_CONFLICT",
+    "Tidak dapat membuat alamat halaman unik. Coba nama lain.",
+  );
 }

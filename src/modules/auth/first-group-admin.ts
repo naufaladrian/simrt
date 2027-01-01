@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, eq, isNull } from "drizzle-orm";
 import { secureAction } from "@/lib/action";
+import { DomainError, mapDomainError, uniqueViolationConstraint } from "@/lib/errors";
 import { groupScoped, scoped } from "@/lib/scope";
 import { getDefaultRoles } from "./default-roles";
 import { hashPassword } from "./password";
@@ -27,53 +28,12 @@ const TARGET_GROUP_HAS_ADMIN_MESSAGE =
 const ADMIN_ROLE_MISSING_MESSAGE =
   "Peran Super Admin kelompok tujuan tidak tersedia.";
 
-class FirstGroupAdminError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-  ) {
-    super(message);
-    this.name = "FirstGroupAdminError";
-  }
-}
-
-function databaseErrorValue(
-  error: unknown,
-  property: "code" | "constraint",
-): string | undefined {
-  let current: unknown = error;
-
-  for (let depth = 0; depth < 5; depth += 1) {
-    if (typeof current !== "object" || current === null) {
-      return undefined;
-    }
-
-    const value = (current as Record<string, unknown>)[property];
-    if (typeof value === "string") {
-      return value;
-    }
-
-    current = (current as { cause?: unknown }).cause;
-  }
-
-  return undefined;
-}
-
-function uniqueViolationConstraint(error: unknown): string | null {
-  if (databaseErrorValue(error, "code") !== "23505") {
-    return null;
-  }
-
-  return databaseErrorValue(error, "constraint") ?? null;
-}
-
 function mapFirstGroupAdminError(error: unknown): {
   error: string;
   code: string;
 } | null {
-  if (error instanceof FirstGroupAdminError) {
-    return { error: error.message, code: error.code };
-  }
+  const domainError = mapDomainError(error);
+  if (domainError) return domainError;
 
   if (uniqueViolationConstraint(error) === USER_USERNAME_UNIQUE_CONSTRAINT) {
     return { error: USERNAME_TAKEN_MESSAGE, code: "USERNAME_TAKEN" };
@@ -127,7 +87,7 @@ export const firstGroupAdminAction = secureAction<
       .limit(1);
 
     if (!actorRole) {
-      throw new FirstGroupAdminError(FORBIDDEN_MESSAGE, "FORBIDDEN");
+      throw new DomainError("FORBIDDEN", FORBIDDEN_MESSAGE);
     }
 
     const [sourceGroup] = await db
@@ -137,7 +97,7 @@ export const firstGroupAdminAction = secureAction<
       .limit(1);
 
     if (!sourceGroup) {
-      throw new FirstGroupAdminError(TARGET_GROUP_MISSING_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", TARGET_GROUP_MISSING_MESSAGE);
     }
 
     const targetType = sourceGroup.type === "bapak" ? "ibu" : "bapak";
@@ -151,7 +111,7 @@ export const firstGroupAdminAction = secureAction<
       .limit(1);
 
     if (!targetGroup) {
-      throw new FirstGroupAdminError(TARGET_GROUP_MISSING_MESSAGE, "NOT_FOUND");
+      throw new DomainError("NOT_FOUND", TARGET_GROUP_MISSING_MESSAGE);
     }
 
     // Akun nonaktif atau terarsip tetap dihitung agar kelompok yang pernah
@@ -176,9 +136,9 @@ export const firstGroupAdminAction = secureAction<
       .limit(1);
 
     if (existingAdmin) {
-      throw new FirstGroupAdminError(
-        TARGET_GROUP_HAS_ADMIN_MESSAGE,
+      throw new DomainError(
         "GROUP_HAS_ADMIN",
+        TARGET_GROUP_HAS_ADMIN_MESSAGE,
       );
     }
 
@@ -240,18 +200,18 @@ export const firstGroupAdminAction = secureAction<
       ) ?? activeRoles.find((role) => role.isDefaultAdmin);
 
     if (!adminRole) {
-      throw new FirstGroupAdminError(
-        ADMIN_ROLE_MISSING_MESSAGE,
+      throw new DomainError(
         "ADMIN_ROLE_MISSING",
+        ADMIN_ROLE_MISSING_MESSAGE,
       );
     }
 
     const username = normalizeUsername(input.username);
 
     if (!username) {
-      throw new FirstGroupAdminError(
-        "Username tidak valid.",
+      throw new DomainError(
         "VALIDATION",
+        "Username tidak valid.",
       );
     }
 
@@ -264,7 +224,7 @@ export const firstGroupAdminAction = secureAction<
       .limit(1);
 
     if (existingUser) {
-      throw new FirstGroupAdminError(USERNAME_TAKEN_MESSAGE, "USERNAME_TAKEN");
+      throw new DomainError("USERNAME_TAKEN", USERNAME_TAKEN_MESSAGE);
     }
 
     const passwordHash = await hashPassword(input.password);

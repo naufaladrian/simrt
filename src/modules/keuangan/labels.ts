@@ -11,3 +11,9 @@ export const cashTypeDescriptions: Record<CashTransactionType, string> = {
   income: "Sumbangan atau pemasukan selain iuran warga.",
   expense: "Belanja dan pengeluaran kas kelompok.",
 };
+
+export const cashAddLabels: Record<CashTransactionType, string> = {
+  kas_rutin: "Catat Kas Rutin",
+  income: "Catat Pemasukan",
+  expense: "Catat Pengeluaran",
+};
