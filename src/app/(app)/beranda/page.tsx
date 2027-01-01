@@ -207,10 +207,10 @@ export default async function BerandaPage() {
             return (
               <div
                 key={stat.label}
-                className="rounded-lg border border-neutral-200 bg-white p-4"
+                className="rounded-lg border border-neutral-200 bg-white p-3 shadow-xs sm:p-4"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <dt className="text-xs font-medium leading-5 text-neutral-500">
+                <div className="flex min-h-10 items-center justify-between gap-1">
+                  <dt className="text-[0.8125rem] font-semibold leading-5 text-neutral-600">
                     {stat.label}
                   </dt>
                   <span
@@ -220,14 +220,14 @@ export default async function BerandaPage() {
                     <Icon className="h-4 w-4" />
                   </span>
                 </div>
-                <dd className="mt-2 text-2xl font-bold tracking-tight break-words text-neutral-900 tabular-nums">
+                <dd className="mt-2 text-lg font-bold tracking-tight sm:text-2xl text-neutral-900 tabular-nums">
                   {stat.value}
                 </dd>
                 <p
                   role={stat.error ? "alert" : undefined}
                   className={cn(
-                    "mt-1 text-xs leading-5",
-                    stat.error ? "text-danger" : "text-neutral-500",
+                    "mt-1.5 text-[0.8125rem] leading-5",
+                    stat.error ? "text-danger" : "text-neutral-600",
                   )}
                 >
                   {stat.note}
@@ -409,7 +409,7 @@ export default async function BerandaPage() {
                             activity.endsAt,
                           )}
                         </p>
-                        <p className="mt-1 text-xs leading-5 text-neutral-500">
+                        <p className="mt-1.5 text-[0.8125rem] leading-5 text-neutral-500">
                           {activity.location}
                         </p>
                       </li>

@@ -92,11 +92,11 @@ export function Modal({
       onClose={handleClose}
       onClick={handleBackdropClick}
       className={cn(
-        "m-0 mt-auto max-h-[92dvh] w-full max-w-lg overflow-hidden rounded-t-lg border border-neutral-200 bg-white p-0 text-neutral-900 shadow-xl backdrop:bg-neutral-900/40 sm:m-auto sm:rounded-lg print:hidden",
+        "mx-auto mt-auto mb-0 max-h-[92dvh] w-full max-w-lg overflow-hidden rounded-t-lg border border-neutral-200 bg-white p-0 text-neutral-900 shadow-xl backdrop:bg-neutral-900/40 sm:m-auto sm:rounded-lg print:hidden",
         className,
       )}
     >
-      <div className="flex max-h-[92dvh] flex-col">
+      <div className="flex max-h-[calc(92dvh-2px)] flex-col pb-[env(safe-area-inset-bottom)] sm:pb-0">
         <div className="flex justify-center pt-2 pb-1 sm:hidden" aria-hidden="true">
           <span className="h-1.5 w-10 rounded-full bg-neutral-300" />
         </div>
@@ -124,7 +124,7 @@ export function Modal({
             <XIcon className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 pb-5">{children}</div>
+        <div className="min-h-0 overscroll-contain overflow-y-auto px-4 pt-1 pb-5 sm:px-5">{children}</div>
         {footer ? (
           <div className="border-t border-neutral-200 bg-neutral-50 px-5 py-3">
             {footer}

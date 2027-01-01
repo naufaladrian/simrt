@@ -54,6 +54,30 @@
     background-color: var(--color-neutral-50);
     color: var(--color-neutral-900);
     font-family: var(--font-sans);
+    overflow-wrap: anywhere;
+  }
+
+  :where(input, select, textarea, fieldset) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  :where(button:enabled, select:enabled, summary) {
+    cursor: pointer;
+  }
+
+  :where(input, select, textarea):focus-visible {
+    border-color: var(--color-brand-600);
+  }
+
+  html:has(.app-shell) {
+    scroll-padding-block: 5rem calc(5rem + env(safe-area-inset-bottom));
+  }
+
+  @media (width >= 64rem) {
+    html:has(.app-shell) {
+      scroll-padding-bottom: 1rem;
+    }
   }
 
   :focus-visible {
@@ -67,7 +91,49 @@
   }
 }
 
+@layer utilities {
+  @media (width < 48rem) {
+    :is(input, select, textarea):is(.text-sm, .text-xs) {
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+  }
+}
+
 @layer components {
+  .section-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: var(--radius-md);
+    background: var(--color-neutral-100);
+  }
+
+  .section-tabs > a {
+    display: flex;
+    flex: 1 0 auto;
+    max-width: 100%;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: var(--radius-sm);
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-align: center;
+    color: var(--color-neutral-600);
+  }
+
+  .section-tabs > a:hover {
+    background: var(--color-white);
+  }
+
+  .section-tabs > a[aria-current] {
+    color: var(--color-white);
+    background: var(--color-brand-700);
+  }
+
   .public-portal {
     background-color: var(--color-neutral-50);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .055 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");

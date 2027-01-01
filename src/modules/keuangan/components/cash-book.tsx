@@ -134,36 +134,36 @@ export function CashBook({
       />
 
       {tab !== "laporan" && (
-        <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-          <div className="rounded-md border border-neutral-200 bg-white p-3 sm:p-4">
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 md:grid-cols-4">
+          <div className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-3 shadow-xs sm:p-4">
             <p className="text-xs font-medium text-neutral-600">
-              Saldo Kas {groupName}
+              Saldo kas
             </p>
-            <p className="mt-1 text-base font-bold text-neutral-900 tabular-nums sm:text-xl">
+            <p className="mt-2 text-base font-bold text-neutral-900 tabular-nums sm:text-xl">
               {formatRupiah(summary.balance)}
             </p>
           </div>
-          <div className="rounded-md border border-neutral-200 bg-white p-3 sm:p-4">
+          <div className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-3 shadow-xs sm:p-4">
             <p className="text-xs font-medium text-neutral-600">
               Total Kas Rutin
             </p>
-            <p className="mt-1 text-base font-bold text-income tabular-nums sm:text-xl">
+            <p className="mt-2 text-base font-bold text-income tabular-nums sm:text-xl">
               + {formatRupiah(summary.totalKasRutin)}
             </p>
           </div>
-          <div className="rounded-md border border-neutral-200 bg-white p-3 sm:p-4">
+          <div className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-3 shadow-xs sm:p-4">
             <p className="text-xs font-medium text-neutral-600">
               Pemasukan Lainnya
             </p>
-            <p className="mt-1 text-base font-bold text-income tabular-nums sm:text-xl">
+            <p className="mt-2 text-base font-bold text-income tabular-nums sm:text-xl">
               + {formatRupiah(summary.totalIncome)}
             </p>
           </div>
-          <div className="rounded-md border border-neutral-200 bg-white p-3 sm:p-4">
+          <div className="flex flex-col justify-between rounded-lg border border-neutral-200 bg-white p-3 shadow-xs sm:p-4">
             <p className="text-xs font-medium text-neutral-600">
               Total Pengeluaran
             </p>
-            <p className="mt-1 text-base font-bold text-expense tabular-nums sm:text-xl">
+            <p className="mt-2 text-base font-bold text-expense tabular-nums sm:text-xl">
               − {formatRupiah(summary.totalExpense)}
             </p>
           </div>
@@ -172,21 +172,13 @@ export function CashBook({
 
       <nav
         aria-label="Bagian buku kas"
-        className="flex gap-2 overflow-x-auto border-b border-neutral-200 print:hidden"
+        className="section-tabs print:hidden"
       >
         {tabs.map((item) => (
           <Link
             key={item.id}
             href={keuanganHref({ tab: item.id })}
             aria-current={tab === item.id ? "page" : undefined}
-            className={cn(
-              "inline-flex min-h-11 shrink-0 items-center border-b-2 px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors",
-              tab === item.id
-                ? item.id === "pengeluaran"
-                  ? "border-expense text-expense"
-                  : "border-brand-700 text-brand-700"
-                : "border-transparent text-neutral-600 hover:text-neutral-900",
-            )}
             scroll={false}
             onNavigate={() =>
               setContentNavigation({ from: contentKey, target: item.id })

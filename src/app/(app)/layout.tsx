@@ -44,7 +44,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
       <UrlModalFeedbackProvider>
-      <div className="min-h-dvh">
+      <div className="app-shell min-h-dvh">
         <a href="#konten-utama" className="skip-link">
           Lewati ke konten utama
         </a>
@@ -56,13 +56,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <main
             id="konten-utama"
             tabIndex={-1}
-            className="mx-auto w-full max-w-6xl scroll-mt-16 px-4 pt-6 pb-28 sm:px-6 lg:px-8 lg:pb-10 print:pb-0"
+            className="mx-auto w-full max-w-6xl px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-7 lg:px-8 lg:pb-10 print:pb-0"
           >
             {children}
           </main>
         </div>
 
-        <BottomNav visibleHrefs={visibleHrefs} />
+        <BottomNav visibleHrefs={visibleHrefs} userName={session.user.name} roleName={roleName} />
       </div>
       </UrlModalFeedbackProvider>
     </ToastProvider>

@@ -14,7 +14,7 @@ import {
   isNavItemActive,
 } from "./nav-items";
 
-export function BottomNav({ visibleHrefs }: { visibleHrefs?: string[] }) {
+export function BottomNav({ visibleHrefs, userName, roleName }: { visibleHrefs?: string[]; userName: string; roleName: string }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const visible = (item: (typeof NAV_ITEMS)[number]) =>
@@ -47,10 +47,10 @@ export function BottomNav({ visibleHrefs }: { visibleHrefs?: string[] }) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] transition-colors",
+                    "relative flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] min-[375px]:text-xs transition-colors",
                     active
-                      ? "font-semibold text-brand-800"
-                      : "font-medium text-neutral-500 hover:text-neutral-700",
+                      ? "bg-brand-50 font-semibold text-brand-800"
+                      : "font-medium text-neutral-600 hover:text-neutral-700",
                   )}
                 >
                   <span
@@ -62,7 +62,7 @@ export function BottomNav({ visibleHrefs }: { visibleHrefs?: string[] }) {
                   />
                   <Icon
                     className={cn(
-                      "h-5 w-5 shrink-0",
+                      "size-5.5 shrink-0",
                       active ? "text-brand-700" : "text-neutral-400",
                     )}
                   />
@@ -80,10 +80,10 @@ export function BottomNav({ visibleHrefs }: { visibleHrefs?: string[] }) {
               aria-haspopup="dialog"
               aria-expanded={menuOpen}
               className={cn(
-                "relative flex min-h-14 w-full flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] transition-colors",
+                "relative flex min-h-16 w-full flex-col items-center justify-center gap-1 px-0.5 py-2 text-[11px] min-[375px]:text-xs transition-colors",
                 menuActive
-                  ? "font-semibold text-brand-800"
-                  : "font-medium text-neutral-500 hover:text-neutral-700",
+                  ? "bg-brand-50 font-semibold text-brand-800"
+                  : "font-medium text-neutral-600 hover:text-neutral-700",
               )}
             >
               <span
@@ -95,7 +95,7 @@ export function BottomNav({ visibleHrefs }: { visibleHrefs?: string[] }) {
               />
               <MenuIcon
                 className={cn(
-                  "h-5 w-5 shrink-0",
+                  "size-5.5 shrink-0",
                   menuActive ? "text-brand-700" : "text-neutral-400",
                 )}
               />
@@ -109,7 +109,7 @@ export function BottomNav({ visibleHrefs }: { visibleHrefs?: string[] }) {
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
         title="Menu"
-        description="Pilih halaman area pengurus yang ingin dibuka."
+        description={`${userName} · ${roleName}`}
         footer={<LogoutForm />}
       >
         <nav aria-label="Menu lengkap">

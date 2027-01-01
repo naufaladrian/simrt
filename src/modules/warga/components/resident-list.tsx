@@ -106,7 +106,7 @@ export function ResidentList({
             type="search"
             defaultValue={search}
             placeholder="Cari nama atau alamat"
-            className="min-h-11 w-full min-w-0 rounded-md border border-neutral-300 px-3 text-sm"
+            className="min-h-11 min-w-0 flex-1 rounded-md border border-neutral-300 px-3 text-sm"
           />
           <NavigationSubmitButton pendingLabel="Mencari…">Cari</NavigationSubmitButton>
           <NavigationFormStatus label="Memuat daftar warga…" />

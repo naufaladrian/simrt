@@ -182,11 +182,11 @@ function Masthead({
           </Link>
         </div>
 
-        <div className="mt-5 grid gap-10 lg:grid-cols-[1.05fr_1fr] lg:items-end">
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:gap-10 lg:grid-cols-[1.05fr_1fr] lg:items-end">
           <div>
             <h1
               id="judul-rt"
-              className="text-[clamp(3rem,7vw,5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-white wrap-anywhere"
+              className="text-[clamp(2.25rem,8vw,5rem)] font-bold leading-[1.05] tracking-[-0.035em] text-white wrap-anywhere"
             >
               {organization.name}
             </h1>
@@ -201,11 +201,11 @@ function Masthead({
           <dl className="overflow-hidden rounded-[1.75rem] border border-brand-200/25 bg-white/[0.08] backdrop-blur-[4px]">
             <div className="border-b border-brand-200/20 px-5 py-5 sm:px-6">
               <dt className="text-sm text-brand-200">Saldo kas</dt>
-              <dd className="mt-1 text-[clamp(2rem,6vw,3rem)] font-bold leading-none tracking-tight text-brand-100 tabular-nums">
+              <dd className="mt-1 text-[clamp(1.625rem,6vw,3rem)] font-bold leading-none tracking-tight text-brand-100 tabular-nums">
                 {formatRupiah(summary.balance)}
               </dd>
             </div>
-            <div className="grid grid-cols-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
               <div className="px-5 py-4 sm:px-6">
                 <dt className="text-xs text-brand-200 sm:text-sm">Pemasukan</dt>
                 <dd className="mt-1 text-base font-bold text-white tabular-nums sm:text-xl">
@@ -315,7 +315,7 @@ function PublicCashCard({ group }: { group: PublicGroupCash }) {
         </p>
       </div>
 
-      <dl className="mt-6 grid grid-cols-2 gap-3">
+      <dl className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
         <div className="rounded-[1.1rem] border border-neutral-300 bg-neutral-50 px-4 py-3">
           <dt className="flex items-center gap-2 text-xs text-neutral-600 sm:text-sm">
             <span
