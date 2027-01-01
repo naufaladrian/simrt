@@ -12,6 +12,7 @@ import { groups, organizations, rolePermissions, roles } from "@/modules/auth/sc
 import { requireTestDatabase } from "@/test/db";
 import {
   can,
+  getSessionPermissions,
   loadPermissions,
   permissionActions,
   permissionModules,
@@ -19,6 +20,7 @@ import {
   supportedActionsForModule,
   type Permissions,
 } from "./permissions";
+import type { Session } from "./session";
 
 type DefaultRole = ReturnType<typeof getDefaultRoles>[number];
 
@@ -125,6 +127,7 @@ describeWithDatabase("loadPermissions", () => {
   let orgAId: string;
   let orgBId: string;
   let groupAId: string;
+  let otherGroupId: string;
   let roleAId: string;
   let roleBId: string;
   let otherGroupRoleId: string;
@@ -151,6 +154,7 @@ describeWithDatabase("loadPermissions", () => {
     ]).returning({ id: groups.id });
 
     groupAId = groupA.id;
+    otherGroupId = groupIbu.id;
 
     const [roleA, roleB, archived, otherGroupRole] = await db
       .insert(roles)
@@ -203,5 +207,49 @@ describeWithDatabase("loadPermissions", () => {
     const own = await loadPermissions(orgAId, groupAId, roleAId);
     expect(own.isDefaultAdmin).toBe(false);
     expect(own.modules.warga?.has("lihat")).toBe(true);
+  });
+
+  it("membatasi izin sesi berdasarkan organisasi, kelompok, dan peran", async () => {
+    const session: Session = {
+      sessionId: "sesi-uji",
+      user: {
+        id: "pengguna-uji",
+        orgId: orgAId,
+        groupId: groupAId,
+        roleId: roleAId,
+        username: "uji",
+        name: "Pengguna Uji",
+        mustChangePassword: false,
+      },
+    };
+    const emptyPermissions = { isDefaultAdmin: false, modules: {} };
+
+    await expect(getSessionPermissions(session)).resolves.toEqual({
+      isDefaultAdmin: false,
+      modules: { warga: new Set(["lihat"]) },
+    });
+
+    for (const user of [
+      { ...session.user, orgId: orgBId },
+      { ...session.user, groupId: otherGroupId },
+      { ...session.user, roleId: archivedRoleId },
+    ]) {
+      await expect(getSessionPermissions({ ...session, user })).resolves.toEqual(
+        emptyPermissions,
+      );
+    }
+
+    await db
+      .update(roles)
+      .set({ archivedAt: new Date() })
+      .where(eq(roles.id, roleAId));
+    try {
+      await expect(getSessionPermissions(session)).resolves.toEqual(emptyPermissions);
+    } finally {
+      await db
+        .update(roles)
+        .set({ archivedAt: null })
+        .where(eq(roles.id, roleAId));
+    }
   });
 });

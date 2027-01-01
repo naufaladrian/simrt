@@ -12,6 +12,7 @@ import {
   createSession,
   destroyAllSessions,
   destroySession,
+  getFreshSession,
   getSession,
   SESSION_COOKIE_NAME,
 } from "@/lib/session";
@@ -220,6 +221,9 @@ describeWithDatabase("sesi", () => {
 
     expect(await getSession()).toBeNull();
     expect(mocks.jar.has(SESSION_COOKIE_NAME)).toBe(false);
+
+    mocks.jar.set(SESSION_COOKIE_NAME, token);
+    expect(await getFreshSession()).toBeNull();
 
     const rows = await db
       .select({ id: sessions.id })

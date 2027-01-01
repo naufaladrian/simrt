@@ -7,10 +7,11 @@ import type { ActionResult } from "./errors";
 import {
   can,
   getSessionPermissions,
+  loadPermissions,
   type PermissionAction,
   type PermissionModule,
 } from "./permissions";
-import { getSession, type Session } from "./session";
+import { getFreshSession, getSession, type Session } from "./session";
 
 type DbExecutor = Database | DbTransaction;
 
@@ -89,7 +90,8 @@ export function secureAction<TInput, TData>(
 ): (input: unknown) => Promise<ActionResult<TData>> {
   return async (input) => {
     try {
-      const session = await getSession();
+      const session =
+        config.kind === "write" ? await getFreshSession() : await getSession();
 
       if (!session) {
         return {
@@ -121,7 +123,11 @@ export function secureAction<TInput, TData>(
         };
       }
 
-      const permissions = await getSessionPermissions(session);
+      const { orgId, groupId, roleId } = session.user;
+      const permissions =
+        config.kind === "write"
+          ? await loadPermissions(orgId, groupId, roleId)
+          : await getSessionPermissions(session);
 
       if (!permissions) {
         return {
@@ -139,7 +145,6 @@ export function secureAction<TInput, TData>(
         };
       }
 
-      const { orgId, groupId } = session.user;
       const db = getDb();
 
       const context = { session, orgId, groupId, input: parsed.data };

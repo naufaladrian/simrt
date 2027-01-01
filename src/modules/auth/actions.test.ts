@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   headers: vi.fn(),
   cookies: vi.fn(),
   revalidatePath: vi.fn(),
-  getSession: vi.fn(),
+  getFreshSession: vi.fn(),
   getSessionToken: vi.fn(),
   createSession: vi.fn(),
   destroySession: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath,
 }));
 vi.mock("@/lib/session", () => ({
-  getSession: mocks.getSession,
+  getFreshSession: mocks.getFreshSession,
   getSessionToken: mocks.getSessionToken,
   createSession: mocks.createSession,
   destroySession: mocks.destroySession,
@@ -60,7 +60,7 @@ const INTERNAL_RESULT = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.headers.mockResolvedValue(new Headers());
-  mocks.getSession.mockResolvedValue(null);
+  mocks.getFreshSession.mockResolvedValue(null);
   mocks.consumeAttempt.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
 });
 
@@ -90,7 +90,7 @@ describe("guarded server actions", () => {
     const secret = "rahasia-sesi-pengguna";
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    mocks.getSession.mockRejectedValue(new Error(secret));
+    mocks.getFreshSession.mockRejectedValue(new Error(secret));
 
     try {
       const result = await logoutAction();

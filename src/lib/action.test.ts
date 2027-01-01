@@ -15,14 +15,23 @@ import type { PermissionAction, Permissions } from "./permissions";
 import type { Session } from "./session";
 
 const mocks = vi.hoisted(() => ({
+  getFreshSession: vi.fn(),
   getSession: vi.fn(),
   getSessionPermissions: vi.fn(),
+  loadPermissions: vi.fn(),
 }));
 
-vi.mock("./session", () => ({ getSession: mocks.getSession }));
+vi.mock("./session", () => ({
+  getFreshSession: mocks.getFreshSession,
+  getSession: mocks.getSession,
+}));
 vi.mock("./permissions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./permissions")>();
-  return { ...actual, getSessionPermissions: mocks.getSessionPermissions };
+  return {
+    ...actual,
+    getSessionPermissions: mocks.getSessionPermissions,
+    loadPermissions: mocks.loadPermissions,
+  };
 });
 
 const testDatabaseUrl = requireTestDatabase();
@@ -67,10 +76,10 @@ const schema = z.object({
 });
 
 beforeEach(() => {
-  mocks.getSession.mockReset();
-  mocks.getSessionPermissions.mockReset();
-  mocks.getSession.mockResolvedValue(baseSession);
-  mocks.getSessionPermissions.mockResolvedValue(allowedPermissions);
+  mocks.getFreshSession.mockReset().mockResolvedValue(baseSession);
+  mocks.getSession.mockReset().mockResolvedValue(baseSession);
+  mocks.getSessionPermissions.mockReset().mockResolvedValue(allowedPermissions);
+  mocks.loadPermissions.mockReset().mockResolvedValue(allowedPermissions);
 });
 
 afterAll(async () => {
@@ -79,8 +88,8 @@ afterAll(async () => {
 });
 
 describe("secureAction", () => {
-  it("menolak permintaan tanpa sesi", async () => {
-    mocks.getSession.mockResolvedValue(null);
+  it("menolak penulisan ketika pembacaan sesi terbaru tidak menemukan sesi", async () => {
+    mocks.getFreshSession.mockResolvedValue(null);
 
     const action = secureAction({
       kind: "write",
@@ -100,13 +109,16 @@ describe("secureAction", () => {
       error: "Sesi berakhir. Silakan masuk kembali.",
       code: "UNAUTHENTICATED",
     });
+    expect(mocks.getSession).not.toHaveBeenCalled();
   });
 
   it("mewajibkan ganti kata sandi kecuali diizinkan", async () => {
-    mocks.getSession.mockResolvedValue({
+    const session = {
       ...baseSession,
       user: { ...baseSession.user, mustChangePassword: true },
-    });
+    };
+    mocks.getFreshSession.mockResolvedValue(session);
+    mocks.getSession.mockResolvedValue(session);
 
     const blockedHandler = vi.fn(async () => ({ saved: true }));
     const blockedAction = secureAction({
@@ -166,11 +178,11 @@ describe("secureAction", () => {
       expect(result.fieldErrors?.name).toEqual(["Nama wajib diisi."]);
     }
     expect(handler).not.toHaveBeenCalled();
-    expect(mocks.getSessionPermissions).not.toHaveBeenCalled();
+    expect(mocks.loadPermissions).not.toHaveBeenCalled();
   });
 
-  it("menolak tindakan tanpa izin", async () => {
-    mocks.getSessionPermissions.mockResolvedValue(deniedPermissions);
+  it("menolak penulisan ketika izin terbaru tidak mengizinkannya", async () => {
+    mocks.loadPermissions.mockResolvedValue(deniedPermissions);
 
     const handler = vi.fn(async () => ({ saved: true }));
     const action = secureAction({
@@ -192,6 +204,8 @@ describe("secureAction", () => {
       code: "FORBIDDEN",
     });
     expect(handler).not.toHaveBeenCalled();
+    expect(mocks.loadPermissions).toHaveBeenCalledWith("org-uji", "group-uji", "role-uji");
+    expect(mocks.getSessionPermissions).not.toHaveBeenCalled();
   });
 
   it("menjalankan handler dengan orgId dari sesi saat berhasil", async () => {
@@ -220,6 +234,9 @@ describe("secureAction", () => {
       data: { orgId: "org-uji", name: "A", sameSession: true },
     });
     expect(handler).toHaveBeenCalledOnce();
+    expect(mocks.getSessionPermissions).toHaveBeenCalledWith(baseSession);
+    expect(mocks.getFreshSession).not.toHaveBeenCalled();
+    expect(mocks.loadPermissions).not.toHaveBeenCalled();
   });
 
   it("menyembunyikan pesan error tak terduga", async () => {
@@ -288,18 +305,19 @@ itWithDatabase(
       })
       .returning({ id: users.id });
 
-    mocks.getSession.mockResolvedValue({
+    mocks.getFreshSession.mockResolvedValue({
       sessionId: "sesi-db-uji",
       user: {
         id: user.id,
         orgId: org.id,
+        groupId: group.id,
         roleId: role.id,
         username,
         name: "Pengguna Uji",
         mustChangePassword: false,
       },
     });
-    mocks.getSessionPermissions.mockResolvedValue({
+    mocks.loadPermissions.mockResolvedValue({
       isDefaultAdmin: true,
       modules: {},
     });
@@ -393,18 +411,19 @@ itWithDatabase(
       })
       .returning({ id: users.id });
 
-    mocks.getSession.mockResolvedValue({
+    mocks.getFreshSession.mockResolvedValue({
       sessionId: "sesi-db-uji",
       user: {
         id: user.id,
         orgId: org.id,
+        groupId: group.id,
         roleId: role.id,
         username,
         name: "Pengguna Uji",
         mustChangePassword: false,
       },
     });
-    mocks.getSessionPermissions.mockResolvedValue({
+    mocks.loadPermissions.mockResolvedValue({
       isDefaultAdmin: true,
       modules: {},
     });

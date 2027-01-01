@@ -11,7 +11,7 @@ import type { ActionResult } from "@/lib/errors";
 import {
   clearSessionCookie,
   deleteSessionByToken,
-  getSession,
+  getFreshSession,
   getSessionToken,
   insertSession,
   setSessionCookie,
@@ -382,7 +382,7 @@ export type LogoutResult =
 
 export async function logoutAction(): Promise<LogoutResult> {
   try {
-    const session = await getSession();
+    const session = await getFreshSession();
     const token = await getSessionToken();
 
     if (token) {

@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, ne } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { getDb, type Database, type DbTransaction } from "@/db";
 import { sessions, users } from "@/db/schema";
 
@@ -118,7 +119,8 @@ export async function createSession(userId: string): Promise<void> {
   await setSessionCookie(session.token, session.expiresAt);
 }
 
-export async function getSession(): Promise<Session | null> {
+// Aksi yang mengubah data atau mengakhiri sesi selalu membaca status terbaru.
+export async function getFreshSession(): Promise<Session | null> {
   const token = await getSessionToken();
 
   if (!token) {
@@ -185,6 +187,9 @@ export async function getSession(): Promise<Session | null> {
     },
   };
 }
+
+// Layout dan halaman berbagi pembacaan sesi dalam satu render.
+export const getSession = cache(getFreshSession);
 
 export async function requireSession(): Promise<Session> {
   const session = await getSession();

@@ -134,20 +134,23 @@ export async function loadPermissions(
 }
 
 /**
- * Izin untuk sesi aktif, disimpan per request oleh React cache agar tidak
- * dibaca berulang kali dalam satu request.
+ * Sesi berbeda dengan organisasi, kelompok, dan peran yang sama berbagi
+ * hasil izin dalam satu render.
  */
-export const getSessionPermissions = cache(
-  async (session?: Session): Promise<Permissions | null> => {
-    if (!session) {
-      const { getSession } = await import("./session");
-      session = (await getSession()) ?? undefined;
-    }
+const loadRenderPermissions = cache(loadPermissions);
 
-    if (!session) {
-      return null;
-    }
+export async function getSessionPermissions(
+  session?: Session,
+): Promise<Permissions | null> {
+  if (!session) {
+    const { getSession } = await import("./session");
+    session = (await getSession()) ?? undefined;
+  }
 
-    return loadPermissions(session.user.orgId, session.user.groupId, session.user.roleId);
-  },
-);
+  if (!session) {
+    return null;
+  }
+
+  const { orgId, groupId, roleId } = session.user;
+  return loadRenderPermissions(orgId, groupId, roleId);
+}
