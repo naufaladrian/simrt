@@ -44,6 +44,7 @@ import {
   listTransactionPage,
   listTransactions,
 } from "./queries";
+import { buildCashTracking, type TrackingTransaction } from "./tracking";
 import type { CashTransactionType } from "./schema";
 
 const { cookie, revalidatePath } = vi.hoisted(() => ({
@@ -2414,5 +2415,85 @@ describeWithDatabase("Keuangan: aksi, laporan, isolasi, dan batasan database", (
     }
     cookie.value = tokenNoAccess;
     await expect(loadTrackingPage(input)).resolves.toMatchObject(forbidden);
+  });
+
+  it("menyamakan ringkasan SQL, filter lintas halaman, dan status bulanan saat Jakarta berganti bulan", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-02-28T17:30:00Z"));
+    try {
+      const org = await register("paritas");
+      cookie.value = org.sessionToken;
+      const [group] = await connection.db.select().from(groups)
+        .where(scoped(org.orgId).where(groups)).orderBy(groups.type);
+      const scope = groupScoped(org.orgId, group.id);
+      const people = await connection.db.insert(residents).values(Array.from({ length: 27 }, (_, i) =>
+        scope.values(residents, { name: `Warga Paritas ${String(i).padStart(2, "0")}`, age: 30 }),
+      )).returning();
+      const [a, b] = people;
+      const archived = people[26];
+      const category = await addCategory(org.orgId, group.id, "kas_rutin");
+      const transactions: TrackingTransaction[] = [];
+
+      async function compare(startMonth: string | null, active = people) {
+        const expected = buildCashTracking({
+          year: 2026, today: "2026-03-01", residents: active, transactions, startMonth,
+        });
+        for (const status of ["all", "paid", "unpaid"] as const) {
+          const wanted = expected.rows.filter(row =>
+            status === "all" || (status === "paid" ? row.isLunas : row.arrears > 0));
+          const ids: string[] = [];
+          let page = 1;
+          while (true) {
+            const actual = readResult(await loadTrackingPage({ year: 2026, categoryId: category.id, status, page }));
+            expect(actual).toMatchObject({
+              residentCount: active.length, nominal: expected.nominal, startMonth: expected.startMonth,
+              startSource: expected.startSource, transactionCount: expected.transactionCount,
+              totalCollected: expected.totalCollected, paidCurrentMonth: expected.paidCurrentMonth,
+              arrearsCount: expected.arrearsCount, lunasCount: expected.lunasCount,
+              pages: Math.ceil(wanted.length / 25),
+            });
+            for (const row of actual.rows) {
+              const reference = wanted.find(item => item.residentId === row.residentId)!;
+              expect(row).toMatchObject({ payments: reference.cells.map(cell => cell.totalPaid),
+                dueCount: reference.dueCount, arrears: reference.arrears, isLunas: reference.isLunas });
+              ids.push(row.residentId);
+            }
+            if (page >= actual.pages) break;
+            page++;
+          }
+          expect(ids.sort()).toEqual(wanted.map(row => row.residentId).sort());
+        }
+        return expected;
+      }
+
+      expect(await compare(null)).toMatchObject({ startMonth: null, arrearsCount: 0, lunasCount: 0 });
+      async function deposit(residentId: string, month: string, amount: number, cancel = false) {
+        const input = { residentId, transactionDate: "2026-03-01", periodMonth: month, amount };
+        const payment = readResult(await createTransaction(org.sessionToken, {
+          ...input, type: "kas_rutin", categoryId: category.id,
+        }));
+        if (cancel) readResult(await cancelCashTransaction({ id: payment.id, reason: "Setoran ganda" }));
+        transactions.push({ ...input, cancelledAt: cancel ? new Date() : null });
+      }
+      await deposit(a.id, "2026-02", 10000);
+      await deposit(a.id, "2026-02", 5000, true);
+      await deposit(archived.id, "2026-02", 3000);
+      await connection.db.update(residents).set({ archivedAt: new Date(), archiveReason: "Pindah" })
+        .where(scope.where(residents, eq(residents.id, archived.id)));
+      const active = people.slice(0, 26);
+      expect(await compare(null, active)).toMatchObject({ startMonth: "2026-02", lunasCount: 1 });
+      await connection.db.update(cashCategories).set({ metadata: { duesStartMonth: "2026-01" } })
+        .where(scope.where(cashCategories, eq(cashCategories.id, category.id)));
+      expect((await compare("2026-01", active)).arrearsCount).toBe(26);
+      await deposit(a.id, "2026-01", 10000);
+      await deposit(b.id, "2026-03", 7000);
+      const result = await compare("2026-01", active);
+      expect(result).toMatchObject({ totalCollected: 30000, transactionCount: 4,
+        paidCurrentMonth: 1, lunasCount: 1, arrearsCount: 25 });
+      expect(result.rows.filter(row => row.isLunas).map(row => row.residentId)).toEqual([a.id]);
+      expect(result.rows.find(row => row.residentId === a.id)?.cells[2].status).toBe("current");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
